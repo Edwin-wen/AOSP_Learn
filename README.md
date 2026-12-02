@@ -17,7 +17,7 @@ AOSP 代码量大（`frameworks/base` 单目录 2.2 GB，`ActivityManagerService
 这套文档的特点是：
 
 - **以本树实测代码为准**，不引用网上结论
-- **每条结论都标注 `file:line`**，485 条锚点全部经脚本校验
+- **每条结论都标注 `file:line`**，1206 条锚点 + 28 张图全部经脚本校验
 - **7 条流程有明确的接口契约**，跨文档引用不会断链
 - **明确标出「本树查不到」的内容**，不用推测填充（共 36 条 open_questions）
 
@@ -44,7 +44,9 @@ docs/flow/
 ├── INDEX.md              总索引（从这里开始）
 ├── 00-overview.md        全链路总览
 ├── _audit.md             锚点校验报告（脚本生成）
-├── verify_anchors.py     校验脚本
+├── verify_anchors.py     锚点校验脚本（Python，零依赖）
+├── verify_mermaid.mjs    图表语法校验脚本（Node）
+├── README-verify.md      两个校验工具的用法说明
 └── 01 ~ 07              七条流程正文
 ```
 
@@ -105,7 +107,17 @@ bash /path/to/AOSP_Learn/scripts/buildandinstall/installImage.sh
 
 ---
 
-## 四、校验文档里的锚点
+## 四、校验文档
+
+所有文档都经过**两道机械校验**，可随时重跑。完整说明见
+[docs/flow/README-verify.md](docs/flow/README-verify.md)。
+
+| 脚本 | 检查什么 | 依赖 |
+| --- | --- | --- |
+| `verify_anchors.py` | 每条 `file:line` 锚点是否真实 | Python 3（无第三方库） |
+| `verify_mermaid.mjs` | 每张 mermaid 图语法是否可渲染 | Node 18+、`npm install` |
+
+### 4.1 锚点校验
 
 所有文档的 `file:line` 都可以机械复验：
 
@@ -121,10 +133,23 @@ AOSP_ROOT=/path/to/aosp python3 docs/flow/verify_anchors.py
 脚本会逐条读取每个 `文件:行号` 的第 N 行，检查声明的符号是否真的在那里，
 并把结果写入 `docs/flow/_audit.md`。
 
-**当前状态：485 条锚点，485 通过，0 失败。**
+**当前状态：1206 条锚点，1206 通过，0 失败。**
 
 > 说明：本仓库本身不含 AOSP 源码，所以校验脚本需要能找到源码树才能运行。
 > 找不到时脚本会明确提示，不会静默给出错误结果。
+
+### 4.2 图表语法校验
+
+```bash
+cd docs/flow && npm install     # 首次
+node docs/flow/verify_mermaid.mjs
+```
+
+mermaid 的语法陷阱靠肉眼看代码块配对发现不了。已遇到的真实案例：
+**stateDiagram 的迁移标签里不能有半角冒号**（`X --> Y: 标签:1386` 会解析中断，
+必须用全角 `：`）。这个错误最初被漏掉，直到引入真实解析器才发现。
+
+**当前状态：28 张图，28 通过，0 失败。**
 
 ---
 

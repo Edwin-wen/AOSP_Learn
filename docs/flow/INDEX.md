@@ -188,6 +188,9 @@ docs/flow/
 ├── INDEX.md              本文件
 ├── 00-overview.md        全链路总览 + 系统级时序图
 ├── _audit.md             锚点机械校验报告
+├── README-verify.md      校验工具用法说明
+├── verify_mermaid.mjs    图表语法校验（Node）
+├── package.json          校验工具依赖声明
 ├── _device-verification.md  实机验证报告
 ├── verify_anchors.py     校验脚本（可重跑）
 ├── 01-boot-init.md
@@ -203,4 +206,11 @@ docs/flow/
 └── 07-build-image.md
 ```
 
-**复跑校验**：`python3 docs/flow/verify_anchors.py`
+**复跑校验**：
+
+```bash
+python3 docs/flow/verify_anchors.py        # 锚点：[AOSP 源码根] 下运行
+node docs/flow/verify_mermaid.mjs          # 图表：需先在 docs/flow 下 npm install
+```
+
+详见 [README-verify.md](./README-verify.md)。

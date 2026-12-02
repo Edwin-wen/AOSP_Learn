@@ -29,6 +29,10 @@ vendor/
 *.log
 build.log
 
+# ---- Node 依赖（校验工具用，不入库） ----
+node_modules/
+package-lock.json
+
 # ---- 校验脚本的中间产物 ----
 # _audit.md 是脚本生成物，但它是文档的一部分，故意入库以便直接查看结果
 # 如需改为不入库，取消下一行注释
