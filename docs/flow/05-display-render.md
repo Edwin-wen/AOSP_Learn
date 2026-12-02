@@ -48,6 +48,19 @@ open_questions:
 
 ## 2. 时序图
 
+本流程有**三条上屏通路**，用三张图分别表达：
+
+| 图 | 通路 | 有无 buffer | 典型场景 |
+| --- | --- | --- | --- |
+| 2.1 | **A：普通应用**（BufferQueue） | ✅ 有 | 绝大多数 App 界面 |
+| 2.2 | **B：sideband**（HWC 直通） | ❌ 无 | HDMI 输入、相机直通 |
+| 2.3 | A 与 B 在同一帧内的合成对比 | — | 排查「为什么两条路排查手段不同」 |
+
+> Tuner 通路（`TvView` 播放直播）在数据面等同通路 A（应用解码后写 SurfaceView），
+> 只是产帧者从 RenderThread 换成 MediaCodec，因此不单独画图，详见 `10-tv-playback-hdmi.md` §3.1-3.5。
+
+### 2.1 通路 A：普通应用（BufferQueue + BLAST）
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -88,6 +101,120 @@ sequenceDiagram
     HWC-->>BBQ: release fence 触发 → ACQUIRED → FREE
     BBQ-->>APP: releaseBufferCallback 放回 slot [frameworks/native/libs/gui/BLASTBufferQueue.cpp:444]
 ```
+
+### 2.2 通路 B：sideband stream（无 buffer，HWC 直通）
+
+**关键差异**：没有 `dequeueBuffer`/`queueBuffer`、没有 `latchBuffer`、没有 fence 等待、没有 frame timeline。
+建立连接只在切换输入源时发生一次，此后每帧由 HWC 直接消费句柄。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant APP as TvView 应用 / TIS
+    participant TIH as TvInputHal (JNI)
+    participant SUR as Surface (libgui)
+    participant SFM as SF 主线程
+    participant LAY as Layer
+    participant CE as CompositionEngine
+    participant HWC as HWC HAL (vendor)
+
+    Note over APP,HWC: ① 一次性建立（切换 HDMI 输入源时）
+
+    APP->>TIH: requestSurface → openStream(deviceId, streamId)
+    TIH->>HWC: mTvInput->openStream(...) [frameworks/base/services/core/jni/tvinput/JTvInputHal.cpp:105]
+    HWC-->>TIH: AidlNativeHandle（硬件码流句柄，不是像素）
+    TIH->>TIH: NativeHandle::create(dupFromAidl(...)) [frameworks/base/services/core/jni/tvinput/JTvInputHal.cpp:111]
+    TIH->>SUR: setSidebandStream(handle) [frameworks/base/services/core/jni/tvinput/JTvInputHal.cpp:115]
+    SUR->>SUR: mGraphicBufferProducer->setSidebandStream [frameworks/native/libs/gui/Surface.cpp:155]
+    SUR->>SFM: Transaction.setSidebandStream(...).apply()（BLAST 路径）[frameworks/native/libs/gui/BLASTBufferQueue.cpp:968]
+    SFM->>SFM: 事务分发 eSidebandStreamChanged [frameworks/native/services/surfaceflinger/SurfaceFlinger.cpp:5499]
+    SFM->>LAY: setSidebandStream(...) [frameworks/native/services/surfaceflinger/Layer.cpp:3439]
+    LAY->>LAY: incrementTunnelModeCount + onLayerUpdate [frameworks/native/services/surfaceflinger/Layer.cpp:3460]
+    Note over LAY: 记录 mDrawingState.sidebandStream<br/>标记 eTransactionNeeded
+
+    Note over APP,HWC: ② 每次 SF 帧（无应用侧参与）
+
+    HWC->>SFM: onComposerHalVsync(ts)（同通路 A）
+    SFM->>LAY: commit → latchSidebandStream [frameworks/native/services/surfaceflinger/Layer.cpp:3575]
+    Note over LAY: sidebandStreamHasFrame = hasFrameUpdate() && mSidebandStream<br/>无 buffer 就跳过 fence 等待
+    LAY->>LAY: compositionType = Composition::SIDEBAND [frameworks/native/services/surfaceflinger/Layer.cpp:680]
+    SFM->>CE: composite
+    CE->>HWC: setLayerSidebandStream(handle) [frameworks/native/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp:622]
+    HWC->>HWC: setLayerSidebandStream 下发 composer [frameworks/native/services/surfaceflinger/DisplayHardware/HWC2.cpp:925]
+    Note over HWC: 显示控制器直接合成外部信号<br/>CPU/GPU 零参与，无 release fence 回流
+
+    Note over APP,HWC: ③ 关闭（切换走 / 释放）
+
+    APP->>TIH: closeStream
+    TIH->>SUR: setSidebandStream(nullptr) [frameworks/base/services/core/jni/tvinput/JTvInputHal.cpp:76]
+    SUR->>SFM: Transaction（同上路径）
+    SFM->>LAY: setSidebandStream(nullptr)
+    LAY->>LAY: decrementTunnelModeCount [frameworks/native/services/surfaceflinger/Layer.cpp:3444]
+```
+
+### 2.3 同一帧内 A 与 B 的合成对比
+
+这张图回答一个具体问题：**同一个 vsync 周期里，SF 对两种 layer 的处理有何不同**。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant HWC as HWC
+    participant SFM as SF 主线程
+    participant LAYA as Layer A（普通应用）
+    participant LAYB as Layer B（sideband）
+    participant CE as CompositionEngine
+    participant GPU as GPU (RenderEngine)
+
+    HWC->>SFM: vsync
+    SFM->>SFM: commit 开始
+
+    rect rgb(240, 248, 255)
+    Note over LAYA: 通路 A：有 buffer
+    SFM->>LAYA: latchBufferImpl
+    LAYA->>LAYA: fenceHasSignaled()? 未就绪则等下一轮
+    LAYA-->>SFM: buffer 就绪，bufferInfo 更新
+    end
+
+    rect rgb(255, 248, 240)
+    Note over LAYB: 通路 B：无 buffer
+    SFM->>LAYB: latchSidebandStream
+    LAYB->>LAYB: 只搬 sideband 引用，不等 fence
+    LAYB-->>SFM: sidebandStream 就绪
+    end
+
+    SFM->>CE: composite
+    CE->>CE: 逐 layer 决定 compositionType
+
+    rect rgb(240, 248, 255)
+    CE->>CE: Layer A → DEVICE 或 CLIENT
+    opt 判定为 CLIENT
+        CE->>GPU: 画进 client target
+        GPU-->>CE: client target buffer
+    end
+    end
+
+    rect rgb(255, 248, 240)
+    CE->>CE: Layer B → SIDEBAND（条件：!sidebandStreamHasFrame）
+    end
+
+    CE->>HWC: present 全部 layer
+
+    rect rgb(240, 248, 255)
+    HWC-->>LAYA: release fence → buffer 回收 → ACQUIRED→FREE
+    end
+    rect rgb(255, 248, 240)
+    Note over LAYB: 无 release fence，句柄归 HWC 管
+    end
+```
+
+**从对比图能直接看出的三个排查差异**：
+
+| 差异 | 通路 A | 通路 B | 排查含义 |
+| --- | --- | --- | --- |
+| 帧就绪判定 | 等 fence | 不等 fence | B 卡顿时「等 fence」不是原因 |
+| 回收机制 | release fence 回流 | 无回流 | B 不会出现 buffer 泄漏 |
+| 合成类型 | DEVICE / CLIENT | SIDEBAND | B 不参与 GPU 合成，调 GPU 无用 |
 
 ## 3. 分阶段详解
 

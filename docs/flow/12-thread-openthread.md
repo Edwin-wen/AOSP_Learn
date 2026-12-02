@@ -383,25 +383,25 @@ kRoleLeader    = OT_DEVICE_ROLE_LEADER
 stateDiagram-v2
     [*] --> kRoleDisabled
 
-    kRoleDisabled --> kRoleDetached: Mle::Enable()<br/>mle.cpp:148
-    kRoleDetached --> kRoleChild: Attach 成功<br/>SetStateChild() mle.cpp:724
+    kRoleDisabled --> kRoleDetached: Mle：：Enable()<br/>mle.cpp：148
+    kRoleDetached --> kRoleChild: Attach 成功<br/>SetStateChild() mle.cpp：724
 
     state "kRoleChild (End Device / 睡眠端)" as ChildED
     state "kRoleChild + routerEligible (REED)" as ChildREED
 
-    kRoleChild --> ChildED: SetRouterEligible(false)<br/>mle_router.cpp:156
-    kRoleChild --> ChildREED: SetRouterEligible(true)<br/>mle_router.cpp:156
+    kRoleChild --> ChildED: SetRouterEligible(false)<br/>mle_router.cpp：156
+    kRoleChild --> ChildREED: SetRouterEligible(true)<br/>mle_router.cpp：156
 
-    ChildREED --> kRoleRouter: ① routerTransition 超时<br/>② 活跃 Router < kRouterUpgradeThreshold(16)<br/>③ 有好链路邻居<br/>→ BecomeRouter() mle_router.cpp:218<br/>→ SendAddressSolicit() mle_router.cpp:3350
-    kRoleRouter --> ChildREED: 活跃 Router > kRouterDowngradeThreshold(23)<br/>→ Attach(kDowngradeToReed) mle_router.cpp:1562
+    ChildREED --> kRoleRouter: ① routerTransition 超时<br/>② 活跃 Router < kRouterUpgradeThreshold(16)<br/>③ 有好链路邻居<br/>→ BecomeRouter() mle_router.cpp：218<br/>→ SendAddressSolicit() mle_router.cpp：3350
+    kRoleRouter --> ChildREED: 活跃 Router > kRouterDowngradeThreshold(23)<br/>→ Attach(kDowngradeToReed) mle_router.cpp：1562
 
-    kRoleRouter --> kRoleLeader: 分区无 Leader → BecomeLeader()<br/>mle_router.cpp:260
+    kRoleRouter --> kRoleLeader: 分区无 Leader → BecomeLeader()<br/>mle_router.cpp：260
     kRoleLeader --> kRoleRouter: 收到更高 weight 的 Leader 通告
-    kRoleLeader --> kRoleDetached: !IsRouterEligible()<br/>mle_router.cpp:1569
+    kRoleLeader --> kRoleDetached: !IsRouterEligible()<br/>mle_router.cpp：1569
 
-    kRoleChild --> kRoleDetached: 父失联 / Network ID 超时<br/>mle_router.cpp:1556
+    kRoleChild --> kRoleDetached: 父失联 / Network ID 超时<br/>mle_router.cpp：1556
     kRoleRouter --> kRoleDetached: Leader 超时 → Attach(kSamePartition)
-    kRoleDetached --> [*]: Mle::Disable()<br/>mle.cpp:169
+    kRoleDetached --> [*]: Mle：：Disable()<br/>mle.cpp：169
 ```
 
 **升级判定在 `MleRouter::HandleTimeTick()`（`mle_router.cpp:1497`）**，每秒 tick：

@@ -366,16 +366,16 @@ TunerResourceBasic            mHandle / mIsInUse / mOwnerClientId
 
 ```mermaid
 stateDiagram-v2
-    [*] --> FREE: setFrontendInfoList 上报<br/>addFrontendResource :2105
-    FREE --> IN_USE: requestFrontend 授予<br/>setOwner :64 / :1872
-    IN_USE --> SHARED: shareFrontend<br/>shareFrontendInternal :1096
+    [*] --> FREE: setFrontendInfoList 上报<br/>addFrontendResource ：2105
+    FREE --> IN_USE: requestFrontend 授予<br/>setOwner ：64 / ：1872
+    IN_USE --> SHARED: shareFrontend<br/>shareFrontendInternal ：1096
     SHARED --> IN_USE: sharee 释放<br/>stopSharingFrontend
-    IN_USE --> RECLAIMING: 更高优先级请求<br/>reclaimResource :1799
-    SHARED --> RECLAIMING: 连带回收<br/>:1816-1825
-    RECLAIMING --> FREE: onReclaimResources 回调成功<br/>removeOwner :72
-    RECLAIMING --> IN_USE: 回调失败 RemoteException<br/>:1820 / :1834 保持原状
-    IN_USE --> FREE: releaseFrontend<br/>:1386 / clearFrontendAndClientMapping
-    FREE --> [*]: HAL 不再上报<br/>removeFrontendResource :2129
+    IN_USE --> RECLAIMING: 更高优先级请求<br/>reclaimResource ：1799
+    SHARED --> RECLAIMING: 连带回收<br/>：1816-1825
+    RECLAIMING --> FREE: onReclaimResources 回调成功<br/>removeOwner ：72
+    RECLAIMING --> IN_USE: 回调失败 RemoteException<br/>：1820 / ：1834 保持原状
+    IN_USE --> FREE: releaseFrontend<br/>：1386 / clearFrontendAndClientMapping
+    FREE --> [*]: HAL 不再上报<br/>removeFrontendResource ：2129
 
     note right of RECLAIMING
         无独立标记位
