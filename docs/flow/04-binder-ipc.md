@@ -349,7 +349,9 @@ Java 侧有一个版本行为差异（`android_util_Binder.cpp:585-597` 注释�
 - **组成**：1 个主线程（`startThreadPool` → `spawnPooledThread(true)`，`ProcessState.cpp:193`/`:403`，线程体 `PoolThread` 在 `:66`）+ 最多 15 个**懒创建**线程
 - **扩容时机**：驱动发现没有空闲线程可用时回 `BR_SPAWN_LOOPER`（`binder.h:205`），用户态在 `IPCThreadState.cpp:1495-1496` 无条件 `mProcess->spawnPooledThread(false)`。**判定逻辑在内核侧**，本树无源码（见 open_questions）
 - **可调**：`setThreadPoolMaxThreadCount`（`ProcessState.cpp:421`，`:425` `BINDER_SET_MAX_THREADS`），且**只能调大不能调小**（`:422` `LOG_ALWAYS_FATAL_IF(mThreadPoolStarted && maxThreads < mMaxThreads)`）；Java 侧入口 `BinderInternal.setMaxThreads`（`:189`）→ JNI `android_util_Binder.cpp:1234`
-- **实例值**：servicemanager 用 0（`main.cpp:138`，单线程 looper）；system_server 用 **31**（`SystemServer.java:481` `sMaxBinderThreads = 31`，`:891` `BinderInternal.setMaxThreads(sMaxBinderThreads)`）
+- **实例值**：servicemanager 用 0（`main.cpp:138`，单线程 looper）；system_server 把**上限**调到 **31**（`SystemServer.java:481` `sMaxBinderThreads = 31`，`:891` `BinderInternal.setMaxThreads(sMaxBinderThreads)`）
+  > **实机实测补充**（barbet，Android 14 eng）：system_server 当前活跃 `binder:` 线程 **28** 个，另有 5 个 `HwBinder:`（属 HIDL/AIDL 硬件服务，不计入 binder 线程池）；servicemanager 实测 **0** 个。
+  > 即「31」是**上限**而非即时线程数——线程池按需扩容，不会一开始就起满。
 - **进程侧起点**：`app_main.cpp:83`（`onStarted`）与 `:96`（`onZygoteInit`）调 `proc->startThreadPool()`
 
 **线程耗尽会怎样**：请求不会丢，会在驱动侧排队；但没有线程去 `read`，队列只能等着。用户态能观测到两件事——(a) `getAndExecuteCommand` 里 `mExecutingThreadsCount >= mMaxThreads` 时记录 `mStarvationStartTimeMs`，恢复后若饥饿超过 100ms 打 `binder thread pool (15 threads) starved for N ms`（`IPCThreadState.cpp:646-664`，日志在 `:661`）；(b) `blockUntilThreadAvailable()`（`:614`）显式阻塞等待，`while (mExecutingThreadsCount >= mMaxThreads)` 时打 `Waiting for thread to be free`（`:619`）。system_server 的 Watchdog 就挂在 `Binder.blockUntilThreadAvailable()`（`Watchdog.java:444`）——**线程池打满时 Watchdog 会一起卡住**，这是设计意图（保证监控线程自己能拿到 binder 线程），但也意味着极端情况下 watchdog 会误判。
@@ -488,4 +490,4 @@ Activity 启动链路上每一次跨进程都吃本文档的能力：`IActivityM
 | `binder_transaction` | `kernel/prebuilts/5.10/arm64/System.map:43095` | 驱动核心事务函数（仅符号级证据） |
 | `mount binder binder` | `system/core/rootdir/init.rc:260` | init 挂 binderfs，binder 设备节点的来源 |
 | `start servicemanager` | `system/core/rootdir/init.rc:487` | SM 先于 zygote（`:1087`）启动 |
-| `sMaxBinderThreads` | `frameworks/base/services/java/com/android/server/SystemServer.java:481` | system_server 把线程池调到 31 |
+| `sMaxBinderThreads` | `frameworks/base/services/java/com/android/server/SystemServer.java:481` | system_server 把 binder 线程池上限调到 31（实测活跃 28） |
