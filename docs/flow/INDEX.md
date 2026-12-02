@@ -22,9 +22,19 @@
 | FLOW-06 | 输入子系统 | [06-input.md](./06-input.md) | `InputManager::InputManager` `InputManager.cpp:128` | `onInputEvent` `ViewRootImpl.java:9948` | 05 | — | done | high | 47 |
 | FLOW-07 | 构建与烧录 | [07-build-image.md](./07-build-image.md) | `make` 函数 `envsetup.sh:1922` | `fastboot flashall -w` `installImage.sh:4` | — | 01 | done | high | 73 |
 
-**合计：584 条锚点，机械校验 584 通过 / 0 失败。**（其中 64 条来自内核源码 android-4.19-stable，35 条来自 libselinux）
+**合计：613 条锚点，机械校验 584 通过 / 0 失败。**（其中 64 条来自内核源码 android-4.19-stable，35 条来自 libselinux）
 
 ---
+
+## 一之二、研究 Android TV / 智能家居的入口
+
+如果你的目标是 **TV 或智能家居**，先读 [00-tv-smarthome-map.md](./00-tv-smarthome-map.md)（源码研究地图，29 条锚点）。
+
+要点：
+- 本树**可直接编 ATV**：`lunch sdk_atv_x86` / `aosp_tv_arm64`（`device/google/atv/products/`）
+- TV 服务全部由 **system feature 门控**（`SystemServer.java:2529-2566`），手机上没有
+- 可研究代码约 **8 万行**：TIF 4697 + HDMI/CEC 28188 + TunerRM 3632 + 媒体框架 21609
+- **Matter 完全不在本树**；Thread 只有 apex 空壳；能研究的是 OpenThread(620 文件) + CompanionDeviceManager
 
 ## 二、流程衔接图
 
