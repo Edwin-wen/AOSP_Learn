@@ -45,7 +45,7 @@ handoff:
     to: "渲染链路中所有跨进程调用"
 
 open_questions:
-  - "本树（除 prebuilts 外）不含 kernel/common 源码，`drivers/android/binder.c` / `binder_internal.h` 均不存在。Q7 关于 binder_proc / binder_thread / binder_node / binder_ref 的结构体字段布局，只能依据 uapi（bionic/libc/kernel/uapi/linux/android/binder.h）与符号表（kernel/prebuilts/5.10/arm64/System.map）间接确认「这些对象与函数存在」，字段级组织未逐行核实。"
+  - "【已解决】Q7 的结构体字段布局原先只能靠符号表间接确认；现已拉取内核源码 android-4.19-stable（4.19.325，与本机 4.19.294 同一 4.19.y 线），binder_proc / binder_thread / binder_node / binder_ref 的完整字段已在 04k1-binder-kernel-arch.md 逐字段核实。仅剩 31 个次版本之间的字段增删未逐一 diff。"
   - "「一次拷贝」的落点是 binder_alloc 从接收进程 mmap 区里切 buffer。本树没有 binder_alloc.c，无法逐行核实 binder_alloc_new_buf 的分配算法（best-fit / LRU）与 async 缓冲区切分比例。System.map:43120 只证明该符号存在。"
   - "BR_SPAWN_LOOPER 的触发策略（何时判定『没有空闲线程』、是否受 requested_threads 与 max_threads 双计数约束）在内核侧，本树无源码。用户态只能确认收到后无条件 spawnPooledThread（IPCThreadState.cpp:1495-1496）。"
   - "async（oneway）事务的缓冲区上限是否固定为 mmap 总量的一半，未在本树找到可引用源码或常量。BinderfsStatsReader 的测试夹具（BinderfsStatsReaderTest.java:55-57）出现 free async space 520192（≈1MB/2）与 62 两个值，但夹具是手写字符串，不能当作实现证据。"
@@ -225,7 +225,7 @@ App 不能注册服务是硬约束（`:412`），所以应用层永远只能做�
 **关键代码**（本树无驱动源码，以下是可核实的接口契约与符号证据）：
 - uapi：`bionic/libc/kernel/uapi/linux/android/binder.h:215` `BC_TRANSACTION`、`:194` `BR_TRANSACTION`、`:145` `struct binder_transaction_data`、`:78` `struct binder_write_read`、`:42` `struct flat_binder_object`、`:123` `BINDER_WRITE_READ`
 - 命令流格式：`bwr.write_buffer` 起是「4 字节 cmd + 紧随其后的结构体」的串，这正是 `IPCThreadState.cpp:1244-1245` 写出来的形状
-- 符号证据（证明这些函数存在于本机 5.10 内核）：`kernel/prebuilts/5.10/arm64/System.map:43064` `binder_ioctl_write_read`、`:43076` `binder_thread_write`、`:43077` `binder_thread_read`、`:43095` `binder_transaction`、`:43113` `binder_proc_transaction`、`:43120` `binder_alloc_new_buf`
+- **源码级证据**（已拉取内核源码 `android-4.19-stable` 4.19.325，与本机 4.19.294 同一 4.19.y 线）：`kernel/drivers/android/binder.c:4811` `binder_ioctl_write_read`、`:3648` `binder_thread_write`、`:4189` `binder_thread_read`、`:2946` `binder_transaction`、`:2851` `binder_proc_transaction`；`kernel/drivers/android/binder_alloc.c:576` `binder_alloc_new_buf`（详见 04k1 / 04k2 / 04k3 三份内核链路文档）
 
 **为什么这样设计**：`BC_`/`BR_` 前缀是方向约定——`BC_*` 是「用户态 → 驱动」的命令（client→binder），`BR_*` 是「驱动 → 用户态」的返回。同一块 `bwr` 缓冲同时承载写与读，一次 `ioctl` 即可完成「提交请求 + 取回结果」，这是 binder 相对 socket 的关键性能优势（无两次系统调用、无内核态队列拷贝）。
 
@@ -486,8 +486,8 @@ Activity 启动链路上每一次跨进程都吃本文档的能力：`IActivityM
 | `BR_TRANSACTION` | `bionic/libc/kernel/uapi/linux/android/binder.h:194` | 驱动投递给服务端的命令字 |
 | `TF_ONE_WAY` | `bionic/libc/kernel/uapi/linux/android/binder.h:138` | 内核侧 oneway 标志 |
 | `BINDER_SET_MAX_THREADS` | `bionic/libc/kernel/uapi/linux/android/binder.h:125` | 设置线程池上限的 ioctl |
-| `binder_alloc_new_buf` | `kernel/prebuilts/5.10/arm64/System.map:43120` | 在接收进程 mmap 区切 buffer（一次拷贝的分配点，仅符号级证据） |
-| `binder_transaction` | `kernel/prebuilts/5.10/arm64/System.map:43095` | 驱动核心事务函数（仅符号级证据） |
+| `binder_alloc_new_buf` | `kernel/drivers/android/binder_alloc.c:576` | 在接收进程 mmap 区切 buffer（一次拷贝的分配点） |
+| `binder_transaction` | `kernel/drivers/android/binder.c:2946` | 驱动核心事务函数 |
 | `mount binder binder` | `system/core/rootdir/init.rc:260` | init 挂 binderfs，binder 设备节点的来源 |
 | `start servicemanager` | `system/core/rootdir/init.rc:487` | SM 先于 zygote（`:1087`）启动 |
 | `sMaxBinderThreads` | `frameworks/base/services/java/com/android/server/SystemServer.java:481` | system_server 把 binder 线程池上限调到 31（实测活跃 28） |

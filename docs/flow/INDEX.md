@@ -14,11 +14,14 @@
 | FLOW-02 | zygote 与进程创建 | [02-zygote-process.md](./02-zygote-process.md) | `main` `app_main.cpp:173` | `main` `ActivityThread.java:8543` | 01 | 03 / 04 | done | high | 79 |
 | FLOW-03 | Activity 启动 | [03-activity-launch.md](./03-activity-launch.md) | `ActivityStarter.execute` `ActivityStarter.java:715` | `onWindowsDrawn` `ActivityRecord.java:6946` | 02 / 04 | 05 | done | high | 85 |
 | FLOW-04 | Binder IPC | [04-binder-ipc.md](./04-binder-ipc.md) | `defaultServiceManager` `IServiceManager.cpp:147` | `execTransact` `Binder.java:1425` | 01 / 02 | 03 / 05 | done | high | 74 |
+| **FLOW-04K** | **Binder 内核（架构）** | [04k1-binder-kernel-arch.md](./04k1-binder-kernel-arch.md) | `binder_init` `binder.c:6118` | `binder_alloc_mmap_handler` `binder_alloc.c:734` | — | 04K2 | done | high | 19 |
+| **FLOW-04K2** | **Binder 内核（事务链）** | [04k2-binder-transaction.md](./04k2-binder-transaction.md) | `binder_ioctl` `binder.c:4986` | `binder_thread_read` `binder.c:4189` | 04K | — | done | high | 23 |
+| **FLOW-04K3** | **Binder 内核（缓冲/线程池）** | [04k3-binder-buffer.md](./04k3-binder-buffer.md) | `binder_alloc_new_buf` `binder_alloc.c:576` | `BR_SPAWN_LOOPER` `binder.c:4537` | 04K2 | — | done | high | 22 |
 | FLOW-05 | 显示与渲染 | [05-display-render.md](./05-display-render.md) | `doFrame` `Choreographer.java:846` | `SurfaceFlinger::composite` `SurfaceFlinger.cpp:2659` | 03 / 04 | 06 | done | high | 74 |
 | FLOW-06 | 输入子系统 | [06-input.md](./06-input.md) | `InputManager::InputManager` `InputManager.cpp:128` | `onInputEvent` `ViewRootImpl.java:9948` | 05 | — | done | high | 47 |
 | FLOW-07 | 构建与烧录 | [07-build-image.md](./07-build-image.md) | `make` 函数 `envsetup.sh:1922` | `fastboot flashall -w` `installImage.sh:4` | — | 01 | done | high | 73 |
 
-**合计：485 条锚点，机械校验 485 通过 / 0 失败。**
+**合计：549 条锚点，机械校验 549 通过 / 0 失败。**（其中 64 条来自内核源码，已拉取 android-4.19-stable）
 
 ---
 
@@ -156,11 +159,15 @@ docs/flow/
 ├── INDEX.md              本文件
 ├── 00-overview.md        全链路总览 + 系统级时序图
 ├── _audit.md             锚点机械校验报告
+├── _device-verification.md  实机验证报告
 ├── verify_anchors.py     校验脚本（可重跑）
 ├── 01-boot-init.md
 ├── 02-zygote-process.md
 ├── 03-activity-launch.md
-├── 04-binder-ipc.md
+├── 04-binder-ipc.md          用户态 Binder
+├── 04k1-binder-kernel-arch.md     ┐
+├── 04k2-binder-transaction.md     ├ 内核侧 Binder（3 份）
+├── 04k3-binder-buffer.md          ┘
 ├── 05-display-render.md
 ├── 06-input.md
 └── 07-build-image.md

@@ -146,7 +146,51 @@ open_questions: ["..."]         # 未查实的写这里，不要猜
 ├── 02-zygote-process.md
 ├── 03-activity-launch.md
 ├── 04-binder-ipc.md
+├── 04k1-binder-kernel-arch.md      ← 内核侧（3 份）
+├── 04k2-binder-transaction.md
+├── 04k3-binder-buffer.md
 ├── 05-display-render.md
 ├── 06-input.md
 └── 07-build-image.md
 ```
+
+
+---
+
+## 七、内核源码约定（v1.2 补充）
+
+FLOW-04 的内核侧分析依赖独立的 Linux 内核源码树（不在 AOSP 树内）。
+
+### 7.1 源码位置与版本
+
+| 项 | 值 |
+| --- | --- |
+| 本地路径 | `/home/edwin/AOSP/kernel-4.19` |
+| 远程 | `https://android.googlesource.com/kernel/common` |
+| 分支 | `deprecated/android-4.19-stable`（4.19.325） |
+| 设备实际 | `4.19.294-g500b3a2059c1`（Qualcomm 下游，同一 4.19.y 线） |
+
+> **注意**：barbet 用的是 **4.19**，不是 5.10。早期文档误写 5.10，已修正。
+> 两者结构差异：4.19 的 `binder_proc` 等在 `binder.c` 内；5.10 移到了 `binder_internal.h`。
+
+### 7.2 锚点路径约定
+
+内核源码的锚点**必须**用 `kernel/` 前缀显式标记，以区别于 AOSP 树内的 `kernel/` 目录：
+
+```
+kernel/drivers/android/binder.c:503        ← 内核源码
+kernel/drivers/android/binder_alloc.c:576  ← 内核源码
+kernel/prebuilts/4.19/arm64/System.map     ← AOSP 树内（预编译产物）
+```
+
+校验脚本的 `resolve_path()` 会按前缀区分两者。
+
+### 7.3 三份内核文档的分工
+
+| 文档 | 内容 | 入口锚点 |
+| --- | --- | --- |
+| `04k1-binder-kernel-arch.md` | 数据结构、mmap、binderfs | `binder_init` |
+| `04k2-binder-transaction.md` | 一次事务的完整调用链、一次拷贝落点 | `binder_ioctl` |
+| `04k3-binder-buffer.md` | best-fit 分配、async 限制、线程池 | `binder_alloc_new_buf` |
+
+**阅读顺序建议**：04k1 → 04k2 → 04k3（对象是什么 → 怎么跑 → 资源怎么管）。

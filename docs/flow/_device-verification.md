@@ -238,11 +238,97 @@ androidboot.revision=MP1.0
 
 ---
 
-## 三、无法通过 adb 解决的（22 条）
+## 二之二、已通过内核源码解决（5 条）
+
+拉取了 `android-4.19-stable`（4.19.325）源码后，FLOW-04 的 5 条内核相关问题全部解决：
+
+### FLOW-04[1] 结构体字段布局 → 已逐字段核实
+
+4.19 的结构体定义在 **`binder.c` 内部**（不是 5.10 的 `binder_internal.h`）：
+
+| 结构体 | 位置 | 字段数 |
+| --- | --- | --- |
+| `binder_proc` | `kernel/drivers/android/binder.c:503` | 含 4 棵红黑树 + todo + alloc |
+| `binder_thread` | `kernel/drivers/android/binder.c:581` | 含 transaction_stack |
+| `binder_node` | `kernel/drivers/android/binder.c:321` | 含三重引用计数 |
+| `binder_ref` | `kernel/drivers/android/binder.c:407` | 双红黑树节点 |
+| `binder_transaction` | `kernel/drivers/android/binder.c:600` | 含 buffer 指针 |
+| `binder_buffer` | `kernel/drivers/android/binder_alloc.h:48` | 含两棵树节点 |
+
+→ 详见 [04k1-binder-kernel-arch.md](./04k1-binder-kernel-arch.md) §3.3-3.8
+
+### FLOW-04[2] 分配算法 → **best-fit（红黑树）**
+
+```c
+// kernel/drivers/android/binder_alloc.c:438
+while (n) {
+    buffer_size = binder_alloc_buffer_size(alloc, buffer);
+    if (size < buffer_size) {
+        best_fit = n;       // 够大，记下，往左找更小的
+        n = n->rb_left;
+    } else if (size > buffer_size)
+        n = n->rb_right;    // 太小，往右找
+    else {
+        best_fit = n; break;  // 完美匹配
+    }
+}
+```
+
+→ 不是 first-fit，也不是 LRU。详见 [04k3-binder-buffer.md](./04k3-binder-buffer.md) §3.2
+
+### FLOW-04[3] `BR_SPAWN_LOOPER` 触发策略 → 四条件同时成立
+
+`kernel/drivers/android/binder.c:4537`：
+```c
+if (proc->requested_threads == 0 &&
+    list_empty(&thread->proc->waiting_threads) &&
+    proc->requested_threads_started < proc->max_threads &&
+    (thread->looper & (BINDER_LOOPER_STATE_REGISTERED |
+                       BINDER_LOOPER_STATE_ENTERED))) {
+    proc->requested_threads++;
+    put_user(BR_SPAWN_LOOPER, ...);
+}
+```
+受 `requested_threads` 与 `max_threads` **双计数**约束。
+
+→ 详见 [04k3-binder-buffer.md](./04k3-binder-buffer.md) §3.7
+
+### FLOW-04[4] async 缓冲区上限 → **确实是 `buffer_size / 2`**
+
+```c
+// kernel/drivers/android/binder_alloc.c:772（mmap 时）
+alloc->free_async_space = alloc->buffer_size / 2;
+
+// kernel/drivers/android/binder_alloc.c:431（分配时）
+if (is_async && alloc->free_async_space < size)
+    return ERR_PTR(-ENOSPC);
+```
+
+本机 `buffer_size = 1048576`（binderfs `max=` 挂载参数），所以 **async 上限 = 512KB**。
+之前文档里「BinderfsStatsReaderTest 夹具显示 520192 ≈ 1MB/2」的推测**被源码证实**。
+
+→ 详见 [04k3-binder-buffer.md](./04k3-binder-buffer.md) §3.1
+
+### FLOW-04[7] binderfs stats 格式 → 实现已找到
+
+`binderfs.c` 的 `Opt_stats_mode`（`:53`）与 `stats=global` 解析（`:296-310`），
+与本机挂载参数 `stats=global` 完全对应。
+
+→ 详见 [04k1-binder-kernel-arch.md](./04k1-binder-kernel-arch.md) §3.2
+
+### 顺带修正的两个错误
+
+1. **内核版本搞错了**：文档原写「本机 5.10 内核」，实测设备是 **4.19.294**（`uname -a`）。
+   已把 `05-binder-ipc.md` 里所有 `kernel/prebuilts/5.10/...` 引用改为真实的 4.19 源码路径。
+2. **结构体位置搞错了**：4.19 的 `binder_proc` 等在 `binder.c`，不是 `binder_internal.h`（那是 5.10+ 的布局）。
+
+---
+
+## 三、无法通过 adb 解决的（17 条，内核 5 条已解决）
 
 | 类别 | 条目 | 原因 |
 | --- | --- | --- |
-| **需内核源码** | FLOW-04[1][2][3][4][7] | `drivers/android/binder.c`、`binder_alloc.c` 不在本树。要解决需 `git clone` 对应内核分支（barbet 用 5.10） |
+| ~~**需内核源码**~~ | ~~FLOW-04[1][2][3][4][7]~~ | ✅ **已解决**：拉取 android-4.19-stable 后全部核实（见上节） |
 | **需 libselinux 源码** | FLOW-02[3]、FLOW-04[6] | `selinux_android_setcontext`、`selinux_check_access` 是外部库 |
 | **需 vendor HAL** | FLOW-05[1]部分、FLOW-06[2] | HWC 具体决策逻辑、TfLite 模型均为闭源 |
 | **需设计意图** | FLOW-04[5]部分、FLOW-07[3] | 为何是 15 / 500MB 余量用途，代码无注释，上游也无说明 |
@@ -303,13 +389,36 @@ CCACHE_DIR=/home/edwin/AOSP/ccache ccache -s
 
 ## 六、结论
 
-- **36 条中 14 条已通过实机只读验证解决**，其中 3 条给出了文档原本没有的确定答案：
-  - `ro.zygote=zygote64_32`
-  - USAP 池未启用
-  - `max_frame_buffer_acquired_buffers=3`（三缓冲生效）
-- **1 处文档表述需修正**（binder 线程「31」应为「上限 31，实测 28」）
-- **22 条无法通过 adb 解决**：内核源码缺失（5 条最值得解决）、闭源 vendor 实现、设计意图问题
-- **整个验证过程零改动**：未修改设备、未重新编译、未烧录
+### 解决进度
 
-> 若需解决内核相关的 5 条，唯一路径是拉取 barbet 对应的内核源码（5.10 分支）。
-> 其余 17 条属「本就无源码可查」，保持 open 状态是诚实做法。
+| 阶段 | 解决数 | 说明 |
+| --- | ---: | --- |
+| 实机只读验证 | **14** | `adb` 查询，零改动 |
+| 内核源码核实 | **5** | 拉取 `android-4.19-stable`，逐字段/逐行核实 |
+| **合计已解决** | **19 / 36** | |
+| 仍 open | 17 | 见下 |
+
+### 求解过程中纠正的 3 个错误
+
+1. **内核版本**：原推测 5.10，实测设备是 **4.19.294**。已修正文档中全部错误引用。
+2. **结构体位置**：4.19 的 `binder_proc` 等在 `binder.c` 内，非 5.10 的 `binder_internal.h`。
+3. **binder 线程数**：`31` 是上限常量，实测活跃 **28**。
+
+### 剩余 17 条的性质
+
+| 类别 | 条数 | 能否解决 |
+| --- | ---: | --- |
+| 需 libselinux 源码 | 2 | 可拉，但收益低（策略名可查 sepolicy 文件） |
+| 需 vendor HAL | 2 | **不能**（闭源） |
+| 设计意图 | 2 | **不能**（上游无注释） |
+| 需 perfetto 实测 | 1 | 可跑，但需构造场景 |
+| 超出文档边界 | 4 | 属其他流程 |
+| 文档已自答 | 6 | 实为事实澄清 |
+
+> **关键判断**：剩下这 17 条中，真正「值得再投入」的只有 libselinux 那 2 条和 perfetto 那 1 条。
+> 其余要么闭源无解、要么属其他流程、要么本就不是问题。保持 open 是诚实做法。
+
+### 零改动声明
+
+整个验证过程（含内核源码拉取）**未修改设备、未重新编译、未烧录**。
+内核源码拉在 `/home/edwin/AOSP/kernel-4.19`（AOSP 树外，独立仓库），不影响 AOSP 构建。

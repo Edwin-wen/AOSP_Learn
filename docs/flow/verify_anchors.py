@@ -54,17 +54,48 @@ def find_aosp_root():
     return None
 
 
-ROOT = find_aosp_root()
+def find_kernel_root():
+    """定位 Linux 内核源码根目录（用于校验 kernel/... 路径的锚点）。
 
-DOC_FILES = [
-    "01-boot-init.md",
-    "02-zygote-process.md",
-    "03-activity-launch.md",
-    "04-binder-ipc.md",
-    "05-display-render.md",
-    "06-input.md",
-    "07-build-image.md",
-]
+    内核源码不在 AOSP 树内，是独立的 git 仓库。
+    优先级：环境变量 KERNEL_ROOT > AOSP 根的兄弟目录 kernel-4.19 > 报错（可容忍）
+    判定标志：存在 drivers/android/binder.c 或 Makefile 里有 VERSION =
+    """
+    env = os.environ.get("KERNEL_ROOT")
+    if env and os.path.isfile(os.path.join(env, "drivers/android/binder.c")):
+        return os.path.abspath(env)
+
+    if ROOT:
+        for name in ("kernel-4.19", "kernel", "kernel-common"):
+            cand = os.path.join(os.path.dirname(ROOT), name)
+            if os.path.isfile(os.path.join(cand, "drivers/android/binder.c")):
+                return cand
+
+    return None
+
+
+ROOT = find_aosp_root()
+KERNEL = find_kernel_root()
+
+def discover_docs():
+    """自动发现所有流程文档（不硬编码文件名，便于后续增补/切分文档）。
+
+    规则：docs/flow/ 下以数字开头的 .md 文件，排除 _ 开头的辅助文件。
+    排序：按文件名自然排序（04-binder-ipc.md 在 04k1-... 之前）
+    """
+    import glob as _glob
+    files = []
+    for p in _glob.glob(os.path.join(DOCS, "*.md")):
+        name = os.path.basename(p)
+        if name.startswith("_"):
+            continue
+        if not name[0].isdigit():
+            continue
+        files.append(name)
+    return sorted(files)
+
+
+DOC_FILES = discover_docs()
 
 # 锚点表一行的格式（容错版）：
 #   | `符号` | `path:line` | 作用 |
@@ -120,6 +151,42 @@ def is_symbolic(sym: str) -> bool:
     return bool(re.search(r"[A-Za-z_][A-Za-z0-9_]{2,}", s))
 
 
+def resolve_path(relpath: str):
+    """把锚点里的相对路径解析成绝对路径。
+
+    约定：
+      - `kernel/prebuilts/...`、`kernel/configs/...`、`kernel/tests/...`
+        → AOSP 树内的 kernel/ 目录（这些是 AOSP 自带的预编译产物与配置，不是内核源码）
+      - `kernel-4.19/...`、`linux/...`、`kernel/drivers/...`、`kernel/include/...`、`kernel/arch/...`
+        → 内核源码树（KERNEL）
+      - 其他路径 → AOSP 树内
+    """
+    # AOSP 树内的 kernel/ 子目录（预编译产物、配置、测试）
+    AOSP_KERNEL_SUBDIRS = ("kernel/prebuilts/", "kernel/configs/", "kernel/tests/")
+    for p in AOSP_KERNEL_SUBDIRS:
+        if relpath.startswith(p):
+            return os.path.join(ROOT, relpath)
+
+    for prefix in ("kernel-4.19/", "linux/"):
+        if relpath.startswith(prefix):
+            kp = relpath[len(prefix):]
+            if KERNEL:
+                return os.path.join(KERNEL, kp)
+            return os.path.join(ROOT, relpath)
+
+    # kernel/ 下的「内核源码真实目录」才映射到 KERNEL
+    KERNEL_SRC_DIRS = ("kernel/drivers/", "kernel/include/", "kernel/arch/",
+                       "kernel/kernel/", "kernel/mm/", "kernel/fs/", "kernel/ipc/")
+    for p in KERNEL_SRC_DIRS:
+        if relpath.startswith(p):
+            kp = relpath[len("kernel/"):]
+            if KERNEL:
+                return os.path.join(KERNEL, kp)
+            return os.path.join(ROOT, relpath)
+
+    return os.path.join(ROOT, relpath)
+
+
 def check_anchor(sym: str, relpath: str, lineno: int):
     """返回 (ok, reason, actual_line_text)
 
@@ -127,7 +194,7 @@ def check_anchor(sym: str, relpath: str, lineno: int):
       1. 整句匹配：符号原文（去反引号、压缩空白）直接出现在该行
       2. 末段标识符匹配：如 ProcessList.startProcessLocked → startProcessLocked
     """
-    path = os.path.join(ROOT, relpath)
+    path = resolve_path(relpath)
     if not os.path.isfile(path):
         return False, "文件不存在", ""
 
