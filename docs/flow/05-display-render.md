@@ -4,7 +4,7 @@ title: 显示与渲染链路：vsync → 应用绘制 → SurfaceFlinger 合成 
 owner: flow-render
 status: done
 confidence: high
-scope_in:  ["vsync 采样/VsyncDispatch 调度/EventThread 分发", "Choreographer 注册 vsync 与 doFrame 回调排序", "performTraversals 的 measure/layout/draw", "UI 线程与 RenderThread 分工、CanvasContext::draw", "BufferQueue 状态机与 triple buffering", "SF commit/composite 与 HWC/GPU 合成选择", "frame timeline / vsync id 与掉帧判定", "addWindow 到首帧上屏的 buffer 流转"]
+scope_in:  ["vsync 采样/VsyncDispatch 调度/EventThread 分发", "Choreographer 注册 vsync 与 doFrame 回调排序", "performTraversals 的 measure/layout/draw", "UI 线程与 RenderThread 分工、CanvasContext::draw", "BufferQueue 状态机与 triple buffering", "SF commit/composite 与 HWC/GPU 合成选择", "frame timeline / vsync id 与掉帧判定", "addWindow 到首帧上屏的 buffer 流转", "sideband stream 通路（无 buffer，HWC 直通合成）与 tunnel mode"]
 scope_out: ["输入事件读取与派发（FLOW-06）", "窗口管理策略与层级排序规则（WMS 文档覆盖）", "Binder 传输机制本身（FLOW-04）"]
 
 entry_anchor: "Choreographer.doFrame @ frameworks/base/core/java/android/view/Choreographer.java:846"
@@ -40,6 +40,11 @@ open_questions:
 一次上屏 = **HWC 产生硬件 vsync 时间戳** → SF 的 VSyncDispatch 预测并唤醒 app 的 EventThread → 通过 BitTube 把 vsync 事件送到应用进程 → Choreographer 在 UI 线程按 INPUT/ANIMATION/TRAVERSAL/COMMIT 顺序回调 → ViewRootImpl 走 measure/layout/draw，draw 只把 DisplayList 同步给 RenderThread → RenderThread 在 CanvasContext::draw 里录命令、`eglSwapBuffersWithDamageKHR` 出队/入队 buffer → SF 主线程在同一个 vsync 周期内先 **commit**（latch buffer、应用 transaction、算可见区域）再 **composite**（问 HWC 要合成策略，GPU 兜底画 client target，最后 present）→ HWC 在下一个 vsync 把帧扫到屏幕，并通过 release fence 把 buffer 归还给应用。
 
 整条链路的关键设计是**相位错开（phase offset）**与**三缓冲**：app 与 SF 在同一个 vsync 周期内被安排在两个不同的唤醒点，从而允许 app 的绘制与 SF 的合成在时间上重叠（pipelining），使一帧的总延迟压到 1~2 个 vsync 周期。
+
+> **重要边界**：上面这条链路描述的是**普通应用 layer**（走 BufferQueue）。
+> 还有一条完全不同的通路 —— **sideband stream**（§3.10），它没有 buffer、不进 BufferQueue、
+> 不参与 latch 与掉帧判定，由 HWC 直接合成硬件码流。**HDMI 输入**走的就是这条。
+> 如果你在排查 HDMI 显示问题，§3.1-3.9 的大部分机制都不适用，直接跳 §3.10。
 
 ## 2. 时序图
 
@@ -281,6 +286,165 @@ SF 主线程由 `mScheduler->run()` 驱动（`frameworks/native/services/surface
 
 **关键点**：首帧比后续帧多两个等待——等 `relayout` 返回 SurfaceControl、等 `first_relayout` 的 BLAST sync 完成。所以"冷启动慢"经常不是绘制慢，而是这两个 round-trip 慢，对应 `reportNextDraw` 的 reason 字段（`first_relayout` / `relayout` / `resized` / `rebuilt`）。
 
+### 3.10 阶段十：sideband stream —— 绕开 BufferQueue 的第三条通路
+
+> 本节补记一条与 §3.6-3.8 完全不同的上屏路径。**它没有 buffer、不走 queueBuffer、不参与 latch**，
+> 却仍能被 HWC 合成。HDMI 输入（`TvView` 显示外部信号源）走的就是这条。
+> 如果只看 §3.6-3.9，排查「HDMI 输入黑屏」会完全找错方向。
+
+#### 3.10.1 三种通路对比
+
+| 通路 | 数据载体 | 谁产帧 | 是否进 BufferQueue | 合成方式 |
+| --- | --- | --- | --- | --- |
+| **普通应用**（§3.6） | `GraphicBuffer` | RenderThread 绘制 | ✅ 是 | HWC `DEVICE` 或 GPU `CLIENT` |
+| **视频 overlay** | `GraphicBuffer` | MediaCodec | ✅ 是（经 SurfaceView） | 同上，可能被标为 `SOLID_COLOR`/`DEVICE` |
+| **sideband**（本节） | `NativeHandle`（硬件码流句柄） | **HWC/硬件直通** | ❌ **否** | HWC `SIDEBAND`（专用类型） |
+
+**关键区别**：sideband 的「内容」根本不是内存里的像素，而是一个**指向硬件解码器的句柄**。SF 只负责把这个句柄转交给 HWC，HWC 直接让显示控制器合成外部信号——中间没有任何一帧被 CPU/GPU 碰过。
+
+#### 3.10.2 完整链路（producer 侧 → HWC）
+
+```
+TvInputService（应用/系统进程）
+  │
+  ├─ TvInputSession.requestSurface / setSurface
+  │
+  ▼
+TvInputHal.openStream(deviceId, streamId)                  ① 向 HAL 要流
+  └─ JTvInputHal.cpp:105  mTvInput->openStream(...)
+       返回 AidlNativeHandle sidebandStream
+  └─ JTvInputHal.cpp:111  NativeHandle::create(dupFromAidl(...), true)
+  └─ JTvInputHal.cpp:115  connection.mSurface->setSidebandStream(...)  ② 交给 Surface
+  │
+  ▼
+Surface::setSidebandStream                                 ③ libgui 转发
+  └─ frameworks/native/libs/gui/Surface.cpp:155
+       mGraphicBufferProducer->setSidebandStream(stream)
+  │
+  ├─【非 BLAST 路径】BufferQueueProducer::setSidebandStream  ④a
+  │   └─ BufferQueueProducer.cpp:1439
+  │        mCore->mSidebandStream = stream
+  │        listener->onSidebandStreamChanged()
+  │
+  └─【BLAST 路径】BLASTBufferQueue::setSidebandStream       ④b
+      └─ BLASTBufferQueue.cpp:968
+           SurfaceComposerClient::Transaction t
+           t.setSidebandStream(mSurfaceControl, stream).apply()
+  │
+  ▼
+SurfaceFlinger 收到 layer_state_t::eSidebandStreamChanged   ⑤ 事务
+  └─ SurfaceFlinger.cpp:5499
+       layer->setSidebandStream(s.sidebandStream, frameTimelineInfo, postTime)
+  │
+  ▼
+Layer::setSidebandStream                                    ⑥ 记录状态
+  └─ Layer.cpp:3439
+       ├─ :3441  相同则直接返回 false（幂等）
+       ├─ :3443  被清空 → mTunnelModeEnabledReporter->decrementTunnelModeCount()
+       ├─ :3445  有新流 → incrementTunnelModeCount()   ← 见 3.10.4
+       ├─ :3449  mDrawingState.sidebandStream = sidebandStream
+       ├─ :3451  若同时有 buffer → releasePreviousBuffer() 等清理
+       └─ :3461  mSidebandStreamChanged.exchange(true) → onLayerUpdate()
+  │
+  ▼
+Layer::latchSidebandStream                                  ⑦ latch（与 latchBuffer 并列）
+  └─ Layer.cpp:3575
+       snapshot->sidebandStreamHasFrame = hasFrameUpdate() && mSidebandStream.get()
+       mSidebandStream = s.sidebandStream
+       recomputeVisibleRegions = true
+  │
+  ▼
+Layer::preparePerFrameBufferCompositionState                ⑧ 决定合成类型
+  └─ Layer.cpp:680
+       if (sidebandStream && !sidebandStreamHasFrame)
+           compositionType = Composition::SIDEBAND      ← 关键分支
+       else ... DEVICE / CURSOR / DISPLAY_DECORATION
+  │
+  ▼
+OutputLayer::writeSidebandStateToHWC                        ⑨ 下发给 HWC
+  └─ CompositionEngine/src/OutputLayer.cpp:622
+       hwcLayer->setSidebandStream(outputIndependentState.sidebandStream->handle())
+  │
+  ▼
+HWC2::Layer::setSidebandStream                              ⑩ 能力检查 + 调用 composer
+  └─ DisplayHardware/HWC2.cpp:914
+       if (mCapabilities.count(AidlCapability::SIDEBAND_STREAM) == 0)
+           → Error::UNSUPPORTED + ALOGE("...without checking that the device supports")
+       mComposer.setLayerSidebandStream(displayId, layerId, stream)   :925
+  │
+  ▼
+HWC HAL → 显示控制器直接合成外部信号
+```
+
+#### 3.10.3 为什么 sideband 跳过了 latch buffer
+
+普通 layer 的上屏必须等 **buffer 到齐**（`latchBufferImpl` 检查 `fenceHasSignaled()`）。sideband layer 没有 buffer，所以：
+
+- `hasBufferOrSidebandStream()`（`FrontEnd/LayerSnapshot.cpp:162`）= `sidebandStream != nullptr || externalTexture != nullptr`
+- **有 sideband 就算「有内容」**，不需要等 fence
+- 因此 §3.8 的「掉帧判定」（基于 frame timeline 的 buffer 时间戳）**对 sideband layer 完全不适用**
+
+**这解释了一个常见困惑**：HDMI 输入画面上有卡顿，但 `dumpsys SurfaceFlinger --frametimeline` 里看不到掉帧记录——因为这条通路根本不产生 frame timeline token。
+
+#### 3.10.4 反直觉点：layer 可以同时有 buffer 和 sideband
+
+`Layer::latchSidebandStream`（`Layer.cpp:3575`）开头的注释写得很明确：
+
+```cpp
+// We need to update the sideband stream if the layer has both a buffer and a sideband stream.
+snapshot->sidebandStreamHasFrame = hasFrameUpdate() && mSidebandStream.get();
+```
+
+**`sidebandStreamHasFrame` 的语义**：layer 既设了 sideband、又收到了 buffer 帧。此时：
+
+- `preparePerFrameBufferCompositionState`（`Layer.cpp:680`）的 `compositionType` **不会**是 `SIDEBAND`
+- 因为条件要求 `!sidebandStreamHasFrame`
+- 而是走正常 buffer 合成路径（`DEVICE`）
+
+**什么时候会这样**：`TvView` 叠了一层 overlay UI（如信息条）、或平台同时支持 sideband 与 buffer producer 模式时。此时**画面内容来自 buffer，sideband 被旁路**——排查时容易误判成「sideband 没生效」。
+
+#### 3.10.5 tunnel mode：sideband 的副作用
+
+`Layer::setSidebandStream` 在 `:3443/:3445` 维护一个计数器 `mTunnelModeEnabledReporter`：
+
+```cpp
+if (mDrawingState.sidebandStream != nullptr && sidebandStream == nullptr) {
+    mFlinger->mTunnelModeEnabledReporter->decrementTunnelModeCount();   // :3444
+} else if (sidebandStream != nullptr) {
+    mFlinger->mTunnelModeEnabledReporter->incrementTunnelModeCount();   // :3446
+}
+```
+
+`TunnelModeEnabledReporter`（`frameworks/native/services/surfaceflinger/TunnelModeEnabledReporter.cpp:31`）把「当前有 sideband 层」这个状态通过 `ITunnelModeEnabledListener` 广播给注册者（`SurfaceComposerClient::addTunnelModeEnabledListener`，`libgui/SurfaceComposerClient.cpp:3018`）。
+
+**谁在听**：主要是音视频路径（tunnel mode 指「媒体数据绕过正常合成管线，直接进硬件」）。应用/系统可据此调整策略——比如检测到 tunnel mode 时改用硬件直通播放。
+
+**排查价值**：`dumpsys SurfaceFlinger` 里如果 tunnel mode 状态与预期不符，说明 sideband 层的增删没有按预期发生。
+
+#### 3.10.6 常见失败模式
+
+| 现象 | 原因 | 判据 |
+| --- | --- | --- |
+| HDMI 输入黑屏，但 `tv_input` 里设备在 | sideband 未挂上 | `dumpsys SurfaceFlinger` 看该 layer 有无 sidebandStream 字段 |
+| 黑屏 + `ALOGE: Attempted to call setSidebandStream without checking...` | HWC 不支持 sideband | `HWC2.cpp:921-923` 打出的错误；查 HWC capability |
+| 有画面但不刷新 | 硬件未持续产帧 / HDCP 认证失败 | HDCP 在 vendor 侧，看 kernel log |
+| 画面被 UI 覆盖 | layer 同时有 buffer，合成类型变 DEVICE | `sidebandStreamHasFrame` 为 true |
+| 掉帧统计查不到 | 该通路无 frame timeline | 属正常，改用 HWC 侧统计 |
+
+#### 3.10.7 与 Tuner 通路的区别
+
+TV 播放还有一条**完全不同的**通路：Tuner。对比见下表（细节在 `10-tv-playback-hdmi.md` §3.1-3.5）：
+
+| | Tuner 通路 | HDMI sideband 通路 |
+| --- | --- | --- |
+| 数据形态 | FMQ 环形队列 / AV 共享内存句柄 | 硬件码流句柄（`NativeHandle`） |
+| 谁解码 | **应用进程**（MediaCodec） | **HWC 硬件** |
+| 是否进 BufferQueue | ✅ 应用解完写进 SurfaceView | ❌ 完全不进 |
+| 应用能否拿像素 | ✅ 能 | ❌ 不能（只有句柄） |
+| 合成类型 | `DEVICE` | `SIDEBAND` |
+
+**这条对比解释了一个设计取舍**：Tuner 让应用拿到裸流、可以录制/转码/叠加，代价是 CPU/GPU 参与；HDMI 输入为最低延迟放弃了这些能力。
+
 ## 4. 关键数据结构 / 线程模型
 
 ### 4.1 线程模型
@@ -356,6 +520,8 @@ maxBufferCount = mMaxAcquiredBufferCount + mMaxDequeuedBufferCount
 ```
 
 BLAST 场景代入：`1（consumer 默认，frameworks/native/services/surfaceflinger/SurfaceFlinger.cpp:8759 minAcquiredBuffers 兜底） + 2（frameworks/native/libs/gui/BLASTBufferQueue.cpp:183） + 0 = 3`。
+
+**sideband layer 不适用这个公式**：它没有 buffer，`mMaxAcquiredBufferCount` / `mMaxDequeuedBufferCount` 都是 0，§3.10 的位置由 HWC 直接消费句柄。所以在 `dumpsys SurfaceFlinger` 里看到某个 layer 的 buffer 计数为 0 但有内容，先确认它是不是 sideband。
 
 ## 5. 排查手段
 
@@ -454,6 +620,20 @@ FLOW-04 提供的 Binder 能力在本流程里的四处使用，性质完全不�
 
 **最关键的设计点**：BLAST 把 BufferQueue 搬到了应用进程，于是 `dequeueBuffer`/`queueBuffer` 不再有 Binder 开销（这是 Android 10 之后 BLAST 相对 ASurface 的主要收益）。真正跨进程的只剩"提交 transaction"这一次 oneway，以及每次请求 vsync 的一次同步调用。`H-BINDER-USED-BY-RENDER` 在本流程中的实际重量远小于 FLOW-04 的通用描述，排查渲染性能时**不应**把 dequeue/queue 当作 Binder 热点。
 
+**sideband 通路的 Binder 开销更低**：`Surface::setSidebandStream`（`libgui/Surface.cpp:155`）只在**建立/切换**时调一次（走 Transaction 或 `IGraphicBufferProducer`），此后每帧由 HWC 直接消费句柄，应用进程与 SF 之间**没有任何每帧调用**。所以 sideband 的 IPC 成本是「一次性」的，与普通 layer 的每帧 transaction 完全不同。
+
+### 6.4 sideband 与 TIF-03 的衔接
+
+§3.10 补记的 sideband 路径，其**上游**在 `10-tv-playback-hdmi.md` §3.7。两份文档的分工：
+
+| 关注点 | 本文档（FLOW-05） | TIF-03 |
+| --- | --- | --- |
+| `openStream` 之前（HAL、TV 服务） | — | ✅ |
+| `setSidebandStream` 之后（SF、Layer、HWC） | ✅ §3.10 | 只给结论 |
+| 合成类型与 buffer 关系 | ✅ 深入 | 一句带过 |
+
+读法建议：想搞清「HDMI 信号怎么进来的」看 TIF-03 §3.7；想搞清「进来之后 SF 怎么处理」看本文档 §3.10。
+
 ## 7. 锚点表
 
 | 符号 | 文件:行号 | 作用 |
@@ -532,3 +712,21 @@ FLOW-04 提供的 Binder 能力在本流程里的四处使用，性质完全不�
 | `atrace k_categories` | `frameworks/native/cmds/atrace/atrace.cpp:104` | trace category 定义（gfx/view/input/wm/sched） |
 | `FrameTracer.kFrameTracerDataSource` | `frameworks/native/services/surfaceflinger/FrameTracer/FrameTracer.h:68` | perfetto 数据源 `android.surfaceflinger.frame` |
 | `FrameTimeline.kFrameTimelineDataSource` | `frameworks/native/services/surfaceflinger/FrameTimeline/FrameTimeline.h:489` | perfetto 数据源 `android.surfaceflinger.frametimeline` |
+| `JTvInputHal` openStream | `frameworks/base/services/core/jni/tvinput/JTvInputHal.cpp:105` | HAL 返回 `AidlNativeHandle` sideband 流 |
+| `JTvInputHal` NativeHandle | `frameworks/base/services/core/jni/tvinput/JTvInputHal.cpp:111` | `NativeHandle::create(dupFromAidl(...))` |
+| `JTvInputHal` setSidebandStream | `frameworks/base/services/core/jni/tvinput/JTvInputHal.cpp:115` | 把句柄交给 Surface（**sideband 链路起点**） |
+| `Surface::setSidebandStream` | `frameworks/native/libs/gui/Surface.cpp:155` | libgui 转发到 IGraphicBufferProducer |
+| `BufferQueueProducer::setSidebandStream` | `frameworks/native/libs/gui/BufferQueueProducer.cpp:1439` | 非 BLAST 路径：写 mCore->mSidebandStream + 通知监听者 |
+| `BLASTBufferQueue::setSidebandStream` | `frameworks/native/libs/gui/BLASTBufferQueue.cpp:968` | BLAST 路径：走 Transaction |
+| `eSidebandStreamChanged` 处理 | `frameworks/native/services/surfaceflinger/SurfaceFlinger.cpp:5499` | 事务里分派到 Layer |
+| `Layer::setSidebandStream` | `frameworks/native/services/surfaceflinger/Layer.cpp:3439` | 记录 sideband 状态 + 维护 tunnel mode 计数 |
+| `Layer::latchSidebandStream` | `frameworks/native/services/surfaceflinger/Layer.cpp:3575` | 与 latchBuffer 并列的 latch 路径 |
+| `Composition::SIDEBAND` 分支 | `frameworks/native/services/surfaceflinger/Layer.cpp:680` | 决定合成类型为 SIDEBAND（条件含 !hasFrame） |
+| `hasBufferOrSidebandStream` | `frameworks/native/services/surfaceflinger/FrontEnd/LayerSnapshot.cpp:162` | sideband 视同有内容，不等 fence |
+| `writeSidebandStateToHWC` | `frameworks/native/services/surfaceflinger/CompositionEngine/src/OutputLayer.cpp:622` | composite 阶段把句柄交给 HWC |
+| `HWC2::Layer::setSidebandStream` | `frameworks/native/services/surfaceflinger/DisplayHardware/HWC2.cpp:914` | 能力检查入口 |
+| `SIDEBAND_STREAM` 能力检查 | `frameworks/native/services/surfaceflinger/DisplayHardware/HWC2.cpp:920` | 不支持则 `Error::UNSUPPORTED` |
+| `setLayerSidebandStream` 调用 | `frameworks/native/services/surfaceflinger/DisplayHardware/HWC2.cpp:925` | 真正下发到 composer HAL |
+| `TunnelModeEnabledReporter` | `frameworks/native/services/surfaceflinger/TunnelModeEnabledReporter.cpp:31` | tunnel mode 状态广播 |
+| `addTunnelModeEnabledListener` | `frameworks/native/libs/gui/SurfaceComposerClient.cpp:3018` | 客户端注册 tunnel mode 监听 |
+| `Composition::SIDEBAND` 定义 | `hardware/interfaces/graphics/composer/aidl/android/hardware/graphics/composer3/Composition.aidl:75` | 合成类型常量 = 5 |
