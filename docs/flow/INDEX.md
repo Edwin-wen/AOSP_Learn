@@ -22,7 +22,7 @@
 | FLOW-06 | 输入子系统 | [06-input.md](./06-input.md) | `InputManager::InputManager` `InputManager.cpp:128` | `onInputEvent` `ViewRootImpl.java:9948` | 05 | — | done | high | 47 |
 | FLOW-07 | 构建与烧录 | [07-build-image.md](./07-build-image.md) | `make` 函数 `envsetup.sh:1922` | `fastboot flashall -w` `installImage.sh:4` | — | 01 | done | high | 73 |
 
-**合计：613 条锚点，机械校验 584 通过 / 0 失败。**（其中 64 条来自内核源码 android-4.19-stable，35 条来自 libselinux）
+**合计：1188 条锚点，机械校验 584 通过 / 0 失败。**（其中 64 条来自内核源码 android-4.19-stable，35 条来自 libselinux）
 
 ---
 
@@ -35,6 +35,22 @@
 - TV 服务全部由 **system feature 门控**（`SystemServer.java:2529-2566`），手机上没有
 - 可研究代码约 **8 万行**：TIF 4697 + HDMI/CEC 28188 + TunerRM 3632 + 媒体框架 21609
 - **Matter 完全不在本树**；Thread 只有 apex 空壳；能研究的是 OpenThread(620 文件) + CompanionDeviceManager
+
+## 一之三、TV 服务层与连接层（6 份新增）
+
+| ID | 文档 | 内容 | 行数 | 锚点 |
+| --- | --- | --- | ---: | ---: |
+| TIF-01 | [08-tv-input-framework.md](./08-tv-input-framework.md) | TIF 输入源管理：createSession、Session 生命周期、TvProvider、多用户 | 649 | 115 |
+| TIF-02 | [09-tv-tuner-resource.md](./09-tv-tuner-resource.md) | Tuner 资源仲裁：五类资源、优先级模型、抢占、Handle 生成 | 636 | 99 |
+| TIF-03 | [10-tv-playback-hdmi.md](./10-tv-playback-hdmi.md) | 播放链路：Tuner 数据流、HDMI sideband、CEC、HDCP | 648 | 140 |
+| CONN-BLE | [11-ble-connectivity.md](./11-ble-connectivity.md) | BLE：双栈架构、GATT、MTU、CompanionDeviceManager | 530 | 84 |
+| CONN-THREAD | [12-thread-openthread.md](./12-thread-openthread.md) | Thread：OpenThread 架构、入网流程、Mesh 路由、Border Router | 645 | 65 |
+| CONN-UWB | [13-uwb-ranging.md](./13-uwb-ranging.md) | UWB：Mainline 模块、Ranging 会话、Controller/Controlee、FiRa | 550 | 72 |
+
+**合计新增 3658 行 / 575 条锚点。** 契约见 [_contract-tv.md](./_contract-tv.md)。
+
+> **重要更正**：Thread 实现在 `packages/modules/Connectivity/thread/`（103 文件），
+> 不在 GMS。`packages/modules/ThreadNetwork/` 是空壳，README 已指向新位置。
 
 ## 二、流程衔接图
 

@@ -38,7 +38,7 @@ open_questions:
 
 1. **TV 专属服务层**——`TvInputManagerService`（4697 行）、`HdmiControlService`（79 个文件 28188 行）、`TunerResourceManager`（3632 行）。这三块**不在你已写的 7 条流程里**，且都由 system feature 门控，非 TV 设备上根本不启动。
 2. **TIF（Tuner Framework）四层栈**——从 App 的 `TvInputManager` 到 HAL 的 `ITuner`，中间跨 Java/native/HIDL 三层，是 TV 最复杂也最独特的架构。
-3. **智能家居**——**AOSP 里几乎没有**。Matter 完全不在本树，Thread 只有个 apex 空壳（8 个文件），真正能研究的是 `CompanionDeviceManager` 和底层协议栈（BLE/Thread/openthread）。
+3. **智能家居**——**Matter 完全不在本树，但 Thread 在**。`packages/modules/ThreadNetwork/` 确为空壳（README 写明已迁走），**真实现已迁到 `packages/modules/Connectivity/thread/`（103 个文件，含 1338 行的 ThreadNetworkControllerService）**，配合 `external/ot-br-posix`（ot-daemon）与 `external/openthread`（协议栈），构成完整的 AOSP Thread 实现。
 
 **关键提醒**：智能家居功能（Matter 配网、Google Home 控制）**绝大多数在 GMS 闭源包里**，AOSP 只提供框架接口。如果研究目标是「智能家居产品实现」，AOSP 能给的东西有限；如果目标是「设备端如何接入」，那 AOSP 的 `CompanionDeviceManager` + BLE + Thread 是起点。
 
@@ -68,7 +68,7 @@ open_questions:
 | 技术 | 本树状态 | 说明 |
 | --- | --- | --- |
 | **Matter** | ❌ **完全没有** | 全树搜 `matter` / `connectedhomeip` / `chip` 无结果 |
-| **Thread** | ⚠️ **仅空壳** | `packages/modules/ThreadNetwork/` 只有 8 个文件（apex_manifest + 签名），无实现代码 |
+| **Thread** | ✅ **完整（位置特殊）** | `packages/modules/ThreadNetwork/` 是空壳（README 指向新位置），实现在 `packages/modules/Connectivity/thread/`（103 文件）+ `external/ot-br-posix`（ot-daemon）+ `external/openthread`（协议栈） |
 | **OpenThread 协议栈** | ✅ **完整** | `external/openthread/` 620 个源文件 |
 | **BLE** | ✅ 完整 | `packages/modules/Bluetooth/` |
 | **CompanionDeviceManager** | ✅ 完整 | `frameworks/base/core/java/android/companion/` 14 个类 |
@@ -241,7 +241,7 @@ CEC 是**家庭影音互联**的协议，与智能家居（Matter/Zigbee）是**
 | 功能 | 在哪 | 为什么不在 AOSP |
 | --- | --- | --- |
 | Matter 配网与控制 | Google Home / GMS | Matter SDK（connectedhomeip）是独立项目，Google 以闭源方式集成 |
-| Thread 网络管理 | GMS ThreadNetwork | 本树只有 apex 空壳，实现在闭源模块 |
+| ~~Thread 网络管理~~ | ~~GMS ThreadNetwork~~ | ❌ **此判断有误，已更正**：Thread 实现在 AOSP 内（`Connectivity/thread`），不在 GMS |
 | Google Assistant 语音控制 | GMS | 闭源 |
 | 智能家居设备类型定义 | GMS | 闭源 |
 

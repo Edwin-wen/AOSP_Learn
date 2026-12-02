@@ -43,6 +43,21 @@ handoff:
     anchor_id: "H-BINDER-USED-BY-RENDER"
     from: "Binder 事务机制（App↔SF 的 vsync 请求、BufferQueue 的 IGraphicBufferProducer）"
     to: "渲染链路中所有跨进程调用"
+  - peer: CONN-BLE
+    direction: out
+    anchor_id: "H-FLOW04-TO-CONN"
+    from: "Binder/AIDL 机制就绪，可跨进程访问硬件服务"
+    to: "连接层（BLE/Thread/UWB）经 AIDL 与 HAL 交互"
+  - peer: CONN-THREAD
+    direction: out
+    anchor_id: "H-FLOW04-TO-CONN"
+    from: "Binder/AIDL 机制就绪，可跨进程访问硬件服务"
+    to: "Thread 服务经 AIDL 与 ot-daemon 交互"
+  - peer: CONN-UWB
+    direction: out
+    anchor_id: "H-FLOW04-TO-CONN"
+    from: "Binder/AIDL 机制就绪，可跨进程访问硬件服务"
+    to: "UWB 服务经 IUwbChip AIDL 下发 UCI 字节流"
 
 open_questions:
   - "【已解决】Q7 的结构体字段布局原先只能靠符号表间接确认；现已拉取内核源码 android-4.19-stable（4.19.325，与本机 4.19.294 同一 4.19.y 线），binder_proc / binder_thread / binder_node / binder_ref 的完整字段已在 04k1-binder-kernel-arch.md 逐字段核实。仅剩 31 个次版本之间的字段增删未逐一 diff。"

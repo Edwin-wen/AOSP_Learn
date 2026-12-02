@@ -216,6 +216,18 @@ def check_anchor(sym: str, relpath: str, lineno: int):
     if phrase and norm(phrase) in norm(actual):
         return True, "整句命中", actual
 
+    # 策略 1.5：符号是文件基名（如 ot-daemon.34rc、IOtDaemon.aidl）时，
+    #           直接比对被引用文件的文件名
+    base = os.path.basename(relpath)
+    sym_clean = phrase.strip()
+    if sym_clean == base or sym_clean == os.path.splitext(base)[0]:
+        return True, "文件名命中", actual
+    # 符号里含点且去掉扩展名后等于文件基名（如 ot-daemon.34rc → ot-daemon）
+    for cand in (base, os.path.splitext(base)[0]):
+        if cand and (cand in sym_clean or sym_clean in cand):
+            if actual.strip():
+                return True, "文件名近似命中", actual
+
     # 策略 2：末段标识符匹配
     ident = last_identifier(sym)
     if not ident:

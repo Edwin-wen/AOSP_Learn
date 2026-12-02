@@ -38,6 +38,11 @@ handoff:
     anchor_id: "H-BINDER-USED-BY-ACTIVITY"
     from: "Binder 事务机制（双向：AMS↔App 的 IApplicationThread / IActivityManager）"
     to:   "Activity 启动中所有跨进程调用（IApplicationThread.scheduleTransaction，frameworks/base/core/java/android/app/IApplicationThread.aidl:162）"
+  - peer: TIF-01
+    direction: out
+    anchor_id: "H-FLOW03-TO-TIF"
+    from: "TV 应用的 Activity 完成 onResume，窗口与 Surface 就绪"
+    to:   "TvInputManager.createSession 建立输入会话（frameworks/base/services/core/java/com/android/server/tv/TvInputManagerService.java:1570）"
 
 open_questions:
   - "本树 ActivityTaskManagerService.logAppTooSlow（frameworks/base/services/core/java/com/android/server/wm/ActivityTaskManagerService.java:5597）被 `if (true || Build.IS_USER)`（:5598）短路，launch tick / pause 超时的 app_slow trace 实际不会落盘；因此「Activity 启动慢」只能从 EventLog/Perfetto 判定，无法从 /data/anr/app_slow* 判定，是否为该分支的临时调试残留未在代码注释中说明。"
