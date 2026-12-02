@@ -15,14 +15,15 @@
 | 04k1-binder-kernel-arch.md | 19 | 19 | 0 |  |
 | 04k2-binder-transaction.md | 23 | 23 | 0 |  |
 | 04k3-binder-buffer.md | 22 | 22 | 0 | 另 6 条需人工复核 |
+| 04k4-selinux-perfetto.md | 35 | 35 | 0 | 另 4 条需人工复核 |
 | 05-display-render.md | 74 | 74 | 0 |  |
 | 06-input.md | 47 | 47 | 0 |  |
 | 07-build-image.md | 73 | 73 | 0 | 另 2 条需人工复核 |
-| **合计** | **549** | **549** | **0** | — |
+| **合计** | **584** | **584** | **0** | — |
 
-**通过率：100.0%**（549/549）
+**通过率：100.0%**（584/584）
 
-另有 **8** 条中文描述性锚点（非符号名），无法机械校验，未计入统计。
+另有 **12** 条中文描述性锚点（非符号名），无法机械校验，未计入统计。
 
 ## 失败明细
 
@@ -40,5 +41,9 @@
 | 04k3-binder-buffer.md | 剩余块插回空闲树 | `kernel/drivers/android/binder_alloc.c:522` |
 | 04k3-binder-buffer.md | 插入已分配树 | `kernel/drivers/android/binder_alloc.c:528` |
 | 04k3-binder-buffer.md | 低空间告警阈值 | `kernel/drivers/android/binder_alloc.c:542` |
+| 04k4-selinux-perfetto.md | 同域报错检查 | `system/core/init/service.cpp:101` |
+| 04k4-selinux-perfetto.md | 匹配循环开始 | `external/selinux/libselinux/src/android/android_seapp.c:865` |
+| 04k4-selinux-perfetto.md | 域命中赋值 | `external/selinux/libselinux/src/android/android_seapp.c:929` |
+| 04k4-selinux-perfetto.md | 无匹配失败保护 | `external/selinux/libselinux/src/android/android_seapp.c:963` |
 | 07-build-image.md | $(BUILT_SYSTEMIMAGE): $(FULL_SYSTEMIMAGE_DEPS) ... | `build/make/core/Makefile:3479` |
 | 07-build-image.md | $(INSTALLED_BOOTIMAGE_TARGET): $(MKBOOTIMG) $(AVBTOOL) ... | `build/make/core/Makefile:1359` |

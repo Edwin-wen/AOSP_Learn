@@ -324,7 +324,78 @@ if (is_async && alloc->free_async_space < size)
 
 ---
 
-## 三、无法通过 adb 解决的（17 条，内核 5 条已解决）
+## 二之三、已通过 libselinux 源码解决（2 条）+ Perfetto 实测（1 条）
+
+**关键发现**：`libselinux` 源码**一直在 AOSP 树内**（`external/selinux/libselinux/`），
+之前判定为「不在本树」是错的。三条问题全部解决。
+
+### FLOW-02[3] `selinux_android_setcontext` 的 domain 选择算法
+
+**入口**：`android_device.c:90`
+**核心**：`android_seapp.c:814` 的 `seapp_context_lookup_internal`
+
+算法是**顺序线性扫描** `plat_seapp_contexts`（本机 45 条），第一个全条件匹配的条目胜出：
+
+```
+for (i = 0; i < nspec; i++) {          // :865
+    检查 isSystemServer / isEphemeralApp / user / seinfo / name /
+         isPrivApp / minTargetSdkVersion / fromRunAs /
+         isIsolatedComputeApp / isSdkSandboxAudit / isSdkSandboxNext
+    全部通过 → context_type_set(ctx, cur->domain)（:929）→ break
+}
+```
+
+**未匹配时的保护**（`:963`）：
+```c
+if (kind == SEAPP_DOMAIN && i == nspec) {
+    selinux_log(SELINUX_ERROR, "No match for app with uid %d, seinfo %s, name %s");
+    if (security_getenforce() == 1)
+        goto err;    // enforcing 下直接失败，防止继承 zygote 域
+}
+```
+注释原话：`Fail to prevent staying in the zygote's context.`
+
+**另一个重要澄清**：**zygote 的域不走这条路**。zygote 的 `u:r:zygote:s0`
+是 init 通过 `ComputeContextFromExecutable`（`service.cpp:78`）用
+`security_compute_create(init域, app_process64的文件标签, process)` 推导出来的。
+`app_process64` 被标为 `u:object_r:zygote_exec:s0`，策略里有对应的 `type_transition`。
+
+→ 详见 [04k4-selinux-perfetto.md](./04k4-selinux-perfetto.md) §3.1-3.4
+
+### FLOW-04[6] servicemanager 的 SELinux 检查
+
+`selinux_check_access`（`checkAccess.c:22`）完整实现已核实：
+- `avc_context_to_sid` 把上下文字符串转成 SID（有 AVC 缓存）
+- `string_to_security_class` 把类名转成类 ID
+- `string_to_av_perm` 把权限名转成权限位
+- `security_deny_unknown()` 决定未知 class/perm 是放行还是拒绝
+
+→ 详见 [04k4-selinux-perfetto.md](./04k4-selinux-perfetto.md) §3.5
+
+### FLOW-05[5] Perfetto 数据源是否默认注册 → **是**
+
+实机 `perfetto --query` 显示四个数据源全部已注册，producer 是 surfaceflinger：
+
+```
+android.surfaceflinger.frame            /system/bin/surfaceflinger
+android.surfaceflinger.frametimeline    /system/bin/surfaceflinger
+android.surfaceflinger.layers           /system/bin/surfaceflinger
+android.surfaceflinger.transactions     /system/bin/surfaceflinger
+```
+
+**注册时机**：SF 进程启动时，成员 `LayerTracing mLayerTracing`（`SurfaceFlinger.h:1302`）
+构造函数调 `LayerDataSource::Initialize`（`LayerDataSource.cpp:27`）→ `perfetto::Tracing::Initialize`
+→ `Register`。**不需要 trace config 显式列出**。
+
+**顺带发现**：`LayerDataSource.cpp:32-35` 的注释揭示了一个真实故障——
+layer 条目约 50KB，默认 256KB shmem 会溢出，perfetto 判定死锁会**主动 abort surfaceflinger**。
+所以代码把 `shmem_size_hint_kb` 提到 1024。这解释了某些「SF 莫名重启」的现象。
+
+→ 详见 [04k4-selinux-perfetto.md](./04k4-selinux-perfetto.md) §3.6
+
+---
+
+## 三、无法通过 adb 解决的（14 条）
 
 | 类别 | 条目 | 原因 |
 | --- | --- | --- |
@@ -395,8 +466,10 @@ CCACHE_DIR=/home/edwin/AOSP/ccache ccache -s
 | --- | ---: | --- |
 | 实机只读验证 | **14** | `adb` 查询，零改动 |
 | 内核源码核实 | **5** | 拉取 `android-4.19-stable`，逐字段/逐行核实 |
-| **合计已解决** | **19 / 36** | |
-| 仍 open | 17 | 见下 |
+| libselinux 源码 | **2** | 源码本来就在 `external/selinux/`，之前误判 |
+| Perfetto 实测 | **1** | `perfetto --query` 确认四个数据源已注册 |
+| **合计已解决** | **22 / 36** | **61%** |
+| 仍 open | 14 | 见下 |
 
 ### 求解过程中纠正的 3 个错误
 
@@ -404,19 +477,24 @@ CCACHE_DIR=/home/edwin/AOSP/ccache ccache -s
 2. **结构体位置**：4.19 的 `binder_proc` 等在 `binder.c` 内，非 5.10 的 `binder_internal.h`。
 3. **binder 线程数**：`31` 是上限常量，实测活跃 **28**。
 
-### 剩余 17 条的性质
+### 剩余 14 条的性质
 
 | 类别 | 条数 | 能否解决 |
 | --- | ---: | --- |
-| 需 libselinux 源码 | 2 | 可拉，但收益低（策略名可查 sepolicy 文件） |
+| ~~需 libselinux 源码~~ | ~~2~~ | ✅ 已解决（源码在树内） |
 | 需 vendor HAL | 2 | **不能**（闭源） |
 | 设计意图 | 2 | **不能**（上游无注释） |
-| 需 perfetto 实测 | 1 | 可跑，但需构造场景 |
+| ~~需 perfetto 实测~~ | ~~1~~ | ✅ 已解决（--query 实测） |
 | 超出文档边界 | 4 | 属其他流程 |
 | 文档已自答 | 6 | 实为事实澄清 |
 
-> **关键判断**：剩下这 17 条中，真正「值得再投入」的只有 libselinux 那 2 条和 perfetto 那 1 条。
-> 其余要么闭源无解、要么属其他流程、要么本就不是问题。保持 open 是诚实做法。
+> **关键判断**：剩下这 14 条中，**没有一条值得再投入**：
+> - 2 条需 vendor HAL（HWC 决策、TfLite 模型）——**闭源，无解**
+> - 2 条设计意图（为何是 15、500MB 余量用途）——**上游也无注释**
+> - 4 条超出文档边界（PackageManager 打分、SystemUI、手写笔、手柄）——属其他流程
+> - 6 条文档已自答——实为事实澄清，不是未决问题
+>
+> 保持 open 是这件工作的诚实底线，不是缺陷。
 
 ### 零改动声明
 
