@@ -39,6 +39,11 @@ open_questions:
 
 ## 2. 时序图
 
+![06-input 流程图 1](./images/06-input-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -102,6 +107,8 @@ sequenceDiagram
     ID->>ID: processAnrsLocked 比较 mAnrTracker.firstTimeout()
     ID->>ID: onAnrLocked → notifyWindowUnresponsive → AMS appNotResponding
 ```
+
+</details>
 
 ## 3. 分阶段详解
 

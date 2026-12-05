@@ -51,6 +51,11 @@ open_questions:
 
 ## 2. 时序图
 
+![01-boot-init 流程图 1](./images/01-boot-init-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -87,6 +92,8 @@ sequenceDiagram
     I2->>Z: fork + execv app_process64 → app_main.cpp:173<br/>service.cpp:666, 565, 136
     Z->>Z: 读 ANDROID_SOCKET_zygote 复用 init 建好的 fd<br/>Zygote.java:1140
 ```
+
+</details>
 
 ---
 

@@ -65,6 +65,11 @@ Thread 入网（Commissioning）的本质是一条**三段式带外信任链**�
 
 ### 2.1 完整入网：Joiner / Joiner Router / Commissioner 三方
 
+![12-thread-openthread 流程图 1](./images/12-thread-openthread-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -122,6 +127,8 @@ sequenceDiagram
     Note over J: 成为 Child，入网完成
     end
 ```
+
+</details>
 
 角色状态机见 §4.2；本节只画入网时序。
 
@@ -379,6 +386,11 @@ kRoleLeader    = OT_DEVICE_ROLE_LEADER
 
 **注意：REED 不是独立角色，而是 `kRoleChild` + `IsRouterEligible() == true` 的组合**。这是理解 Thread 角色的关键陷阱。
 
+![12-thread-openthread 流程图 2](./images/12-thread-openthread-fig2.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 stateDiagram-v2
     [*] --> kRoleDisabled
@@ -403,6 +415,8 @@ stateDiagram-v2
     kRoleRouter --> kRoleDetached: Leader 超时 → Attach(kSamePartition)
     kRoleDetached --> [*]: Mle：：Disable()<br/>mle.cpp：169
 ```
+
+</details>
 
 **升级判定在 `MleRouter::HandleTimeTick()`（`mle_router.cpp:1497`）**，每秒 tick：
 

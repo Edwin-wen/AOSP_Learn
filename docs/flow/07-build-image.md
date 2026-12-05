@@ -45,6 +45,11 @@ open_questions:
 
 ## 2. 时序图
 
+![07-build-image 流程图 1](./images/07-build-image-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 flowchart TD
     A["buildPixel5a.sh"] --> B["ccache 环境<br/>USE_CCACHE / CCACHE_EXEC / CCACHE_DIR<br/>ccache -M 100G （:2-5）"]
@@ -104,6 +109,8 @@ flowchart TD
     Z --> AA["RebootTask 重启 :2514"]
     AA --> AB["bootloader 跳转 kernel<br/>→ init 作为 PID 1<br/>交棒 FLOW-01"]
 ```
+
+</details>
 
 ## 3. 分阶段详解
 

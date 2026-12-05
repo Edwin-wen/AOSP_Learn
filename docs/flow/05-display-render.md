@@ -61,6 +61,11 @@ open_questions:
 
 ### 2.1 通路 A：普通应用（BufferQueue + BLAST）
 
+![05-display-render 流程图 1](./images/05-display-render-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -102,10 +107,17 @@ sequenceDiagram
     BBQ-->>APP: releaseBufferCallback 放回 slot [frameworks/native/libs/gui/BLASTBufferQueue.cpp:444]
 ```
 
+</details>
+
 ### 2.2 通路 B：sideband stream（无 buffer，HWC 直通）
 
 **关键差异**：没有 `dequeueBuffer`/`queueBuffer`、没有 `latchBuffer`、没有 fence 等待、没有 frame timeline。
 建立连接只在切换输入源时发生一次，此后每帧由 HWC 直接消费句柄。
+
+![05-display-render 流程图 2](./images/05-display-render-fig2.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
 
 ```mermaid
 sequenceDiagram
@@ -152,9 +164,16 @@ sequenceDiagram
     LAY->>LAY: decrementTunnelModeCount [frameworks/native/services/surfaceflinger/Layer.cpp:3444]
 ```
 
+</details>
+
 ### 2.3 同一帧内 A 与 B 的合成对比
 
 这张图回答一个具体问题：**同一个 vsync 周期里，SF 对两种 layer 的处理有何不同**。
+
+![05-display-render 流程图 3](./images/05-display-render-fig3.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
 
 ```mermaid
 sequenceDiagram
@@ -207,6 +226,8 @@ sequenceDiagram
     Note over LAYB: 无 release fence，句柄归 HWC 管
     end
 ```
+
+</details>
 
 **从对比图能直接看出的三个排查差异**：
 
@@ -576,6 +597,11 @@ TV 播放还有一条**完全不同的**通路：Tuner。对比见下表（细�
 
 ### 4.1 线程模型
 
+![05-display-render 流程图 4](./images/05-display-render-fig4.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 flowchart LR
     subgraph APP["应用进程 (uid)"]
@@ -617,6 +643,8 @@ flowchart LR
     SFM -- "releaseBufferCallback" --> BBQc
     HAL --> DISP
 ```
+
+</details>
 
 **四条线程的关键约束**：
 

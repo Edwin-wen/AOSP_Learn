@@ -79,6 +79,11 @@ open_questions:
 
 ### 2.1 同步事务（transact → BR_TRANSACTION → BC_REPLY → BR_REPLY）
 
+![04-binder-ipc 流程图 1](./images/04-binder-ipc-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -108,7 +113,14 @@ sequenceDiagram
     C->>KD: reply 用完 → BC_FREE_BUFFER
 ```
 
+</details>
+
 ### 2.2 oneway 事务（FLAG_ONEWAY：发完即走、服务端不回）
+
+![04-binder-ipc 流程图 2](./images/04-binder-ipc-fig2.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
 
 ```mermaid
 sequenceDiagram
@@ -134,6 +146,8 @@ sequenceDiagram
     end
     Note over C,S: oneway 的返回值为空、异常被丢弃<br/>发送过多时驱动回 BR_ONEWAY_SPAM_SUSPECT
 ```
+
+</details>
 
 ## 3. 分阶段详解
 

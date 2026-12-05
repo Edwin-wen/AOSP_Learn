@@ -57,6 +57,11 @@ open_questions:
 
 `createSession` 全流程（含失败回滚分支）。注意两点：`ITvInputService.createSession` 是 `oneway`（`ITvInputService.aidl:33`），所以服务端不会阻塞等 TIS；`ITvInputClient.onSessionCreated` 才是真正的"创建完成"信号。
 
+![08-tv-input-framework 流程图 1](./images/08-tv-input-framework-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -135,6 +140,8 @@ sequenceDiagram
     APP->>SES: mSession.tune(channelUri, params) :1423 →<br/>BinderService.tune :1829
     APP->>APP: 若 TvView 是 main 且持 CHANGE_HDMI_CEC_ACTIVE_SOURCE<br/>→ mSession.setMain() :1408-1412
 ```
+
+</details>
 
 ## 3. 分阶段详解
 

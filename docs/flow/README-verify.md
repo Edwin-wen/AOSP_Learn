@@ -5,6 +5,53 @@
 
 ---
 
+## 零、为什么文档里有图片
+
+GitHub 手机版**不渲染 mermaid 代码块**，只看得到一堆裸代码。所以每张图都
+渲染成了 PNG，插在文档里，源码折叠在 `<details>` 里：
+
+````markdown
+![xxx 流程图 1](./images/xxx-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+```mermaid
+sequenceDiagram
+    A->>B: 示例
+```
+</details>
+````
+
+这样：
+- **手机/网页**：直接看图片，可双指缩放
+- **要改图**：展开 details 改源码，重新跑渲染脚本
+
+### 渲染图片
+
+```bash
+cd docs/flow
+npm install                      # 首次，装 mermaid + puppeteer-core
+node render_mermaid.mjs --all    # 渲染所有文档的图
+node render_mermaid.mjs 05       # 只渲染指定文档
+```
+
+输出到 `docs/flow/images/<文档名>-fig<N>.png`。
+
+**依赖本地 Chrome**（脚本会找 `/usr/bin/google-chrome`），
+没有的话用 `CHROME_PATH=/path/to/chrome node render_mermaid.mjs --all` 指定。
+
+> 注意：`graph LR`（横向）在多节点时会被拉得极宽，手机上看不清。
+> 节点多时改用 `graph TD`（纵向）。
+
+### 重新插入图片
+
+```bash
+python3 insert_images.py --dry-run   # 先看会影响哪些文件
+python3 insert_images.py             # 实际写入（自动备份 .bak）
+```
+
+---
+
 ## 一、两个校验脚本
 
 | 脚本 | 校验什么 | 依赖 | 耗时 |

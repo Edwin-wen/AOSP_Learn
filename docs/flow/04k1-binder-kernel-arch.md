@@ -41,6 +41,11 @@ Binder 驱动在 Linux 里实现为一个字符设备（`/dev/binder`，由 bind
 
 binder 驱动的初始化与进程接入：
 
+![04k1-binder-kernel-arch 流程图 1](./images/04k1-binder-kernel-arch-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -50,7 +55,7 @@ sequenceDiagram
     participant D as binder 驱动
 
     Note over K: 内核启动阶段
-    K->>D: binder_init()（binder.c:5918）
+    K->>D: binder_init()（binder.c:6118）
     D->>D: 注册 misc device /init 阶段创建
     K->>FS: mount -t binder binder /dev/binderfs
     Note over FS: init.rc 挂载，参数 max=1048576 stats=global
@@ -71,6 +76,8 @@ sequenceDiagram
     D->>D: 创建 binder_thread，挂入 proc->threads
     D-->>P: BR_NOOP / 进入 binder_thread_read 等待
 ```
+
+</details>
 
 ---
 

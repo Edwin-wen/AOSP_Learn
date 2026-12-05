@@ -56,6 +56,11 @@ open_questions:
 
 ## 2. 时序图
 
+![02-zygote-process 流程图 1](./images/02-zygote-process-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -131,6 +136,8 @@ sequenceDiagram
     AT->>AT: attachApplication(mAppThread) ← H-ZYGOTE-TO-APP 边界
     AT->>AT: ServiceManager.getService("activity") ← H-APP-TO-BINDER 边界
 ```
+
+</details>
 ---
 
 ## 3. 分阶段详解

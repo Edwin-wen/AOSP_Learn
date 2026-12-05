@@ -57,6 +57,11 @@ Perfetto 那边：SurfaceFlinger 的四个数据源**在进程启动时就自动
 
 ### 2.1 三条定域路径
 
+![04k4-selinux-perfetto 流程图 1](./images/04k4-selinux-perfetto-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -93,7 +98,14 @@ sequenceDiagram
     INIT->>INIT: 若 rc 里有 seclabel xxx<br/>则跳过推导直接用
 ```
 
+</details>
+
 ### 2.2 Perfetto 数据源注册
+
+![04k4-selinux-perfetto 流程图 2](./images/04k4-selinux-perfetto-fig2.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
 
 ```mermaid
 sequenceDiagram
@@ -120,6 +132,8 @@ sequenceDiagram
 
     Note over T: 抓 trace 时只需在 config 里 enable_datasource<br/>无需额外的注册动作
 ```
+
+</details>
 
 ---
 

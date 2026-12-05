@@ -57,6 +57,11 @@ open_questions:
 
 ## 2. 时序图
 
+![03-activity-launch 流程图 1](./images/03-activity-launch-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -109,6 +114,8 @@ sequenceDiagram
     WMS->>WMS: performShowLocked → onFirstWindowDrawn
     WMS-->>App: onWindowsDrawn → "Displayed ..." 日志
 ```
+
+</details>
 
 ## 3. 分阶段详解
 

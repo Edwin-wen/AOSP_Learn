@@ -54,6 +54,11 @@ Android UWB 是一个**完整的 Mainline APEX 模块**（`com.android.uwb`）�
 
 一次 FiRa Controller ↔ Controlee 的完整 Ranging 会话（应用主动开 Controller 会话）：
 
+![13-uwb-ranging 流程图 1](./images/13-uwb-ranging-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -121,6 +126,8 @@ sequenceDiagram
     HAL-->>JNI: SESSION_STATUS_NTF (state=IDLE)
     SM-->>RS: callback.onStopped / onClosed(reason)
 ```
+
+</details>
 
 **三条关键事实**（可源码复核）：
 
@@ -286,6 +293,11 @@ sequenceDiagram
 
 ### 4.1 第 4 问专答：Controller 与 Controlee
 
+![13-uwb-ranging 流程图 2](./images/13-uwb-ranging-fig2.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 graph TB
     subgraph "FiRa 会话角色（ranging_round_usage 决定物理原理）"
@@ -302,6 +314,8 @@ graph TB
     C -.->|"isPointedTarget 方差判定"| A
     DT -->|"TxTimestamp/RxTimestamp<br/>原始时间戳"| C
 ```
+
+</details>
 
 **核心区别一句话**：**Controller 是「编排者」，Controlee 是「应答者」**——Controller 决定这轮和谁测、何时开始、用几个 slot；Controlee 只按编排时序回应并上报自己的测量。
 
@@ -346,8 +360,13 @@ graph TB
 
 **同步模型：消息 + WaitObj 阻塞等待**：
 
+![13-uwb-ranging 流程图 3](./images/13-uwb-ranging-fig3.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
-graph LR
+graph TD
     B["Binder 线程<br/>UwbServiceImpl.openRanging"] -->|"initSession() 同步方法"| M["UwbSessionManager<br/>（synchronized）"]
     M -->|"mEventTask.execute()<br/>投递消息"| Q["MessageQueue<br/>(UwbService 线程)"]
     Q --> E["EventTask.handleMessage<br/>handleOpenRanging"]
@@ -358,6 +377,8 @@ graph LR
     W --> E2["继续 setAppConfigurations"]
     E2 -->|"再次 blockingWait()"| W
 ```
+
+</details>
 
 - `mEventTask` 是绑定 `UwbService` 线程 Looper 的 `Handler`（`EventTask` 在 `UwbSessionManager.java:1490`，`handleMessage` 在 `UwbSessionManager.java:1497`）。
 - `handleOpenRanging` 在**这个线程自己身上**调 `blockingWait()`（`UwbSessionManager.java:1601`），即把唯一业务线程阻塞住，等 UCI 通知（由 Binder 线程投递到 `onSessionStatusNotificationReceived`，`UwbSessionManager.java:468`）才能继续。因此 **open 全程串行、不可并发**；两个 App 同时 open，第二个必须等第一个。这是刻意的：UCI 命令本身是串行协议。超时保护：`runTaskOnSingleThreadExecutor(initSessionTask, RANGING_SESSION_OPEN_THRESHOLD_MS)`（`UwbSessionManager.java:1631`），超时抛 `TimeoutException` 后走失败清理（`UwbSessionManager.java:1633`、`UwbSessionManager.java:1642`）。

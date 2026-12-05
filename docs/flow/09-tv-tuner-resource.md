@@ -46,6 +46,11 @@ TunerResourceManager（下称 TRM）是跑在 system_server 里的**纯逻辑资
 
 一次完整的**抢占**过程（前台 LIVE 抢走后台 BACKGROUND 的 Frontend）。注意抢占用的是**同步反向调用**：TRM 在 Binder 线程里阻塞等待被抢方执行完 `onReclaimResources`。
 
+![09-tv-tuner-resource 流程图 1](./images/09-tv-tuner-resource-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -114,6 +119,8 @@ sequenceDiagram
         HAL->>HAL: ITuner::openFrontendById(id) :176
     end
 ```
+
+</details>
 
 ## 3. 分阶段详解
 
@@ -364,6 +371,11 @@ TunerResourceBasic            mHandle / mIsInUse / mOwnerClientId
 
 单个资源句柄的生命周期：
 
+![09-tv-tuner-resource 流程图 2](./images/09-tv-tuner-resource-fig2.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 stateDiagram-v2
     [*] --> FREE: setFrontendInfoList 上报<br/>addFrontendResource ：2105
@@ -383,6 +395,8 @@ stateDiagram-v2
         失败时资源仍归原主
     end note
 ```
+
+</details>
 
 补充两点状态机之外的门控：
 

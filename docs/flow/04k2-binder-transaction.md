@@ -44,6 +44,11 @@ open_questions:
 
 ## 2. 时序图
 
+![04k2-binder-transaction 流程图 1](./images/04k2-binder-transaction-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -76,6 +81,8 @@ sequenceDiagram
     S->>S: 得到 BR_TRANSACTION + buffer 用户态地址
     Note over S: 用户态 ipcSetDataReference 直接接管，不再拷贝
 ```
+
+</details>
 
 ---
 

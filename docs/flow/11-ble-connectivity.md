@@ -54,6 +54,11 @@ Android 的 BLE 连接能力被切成四段：**应用 API**（`packages/modules
 
 扫描 → 连接 → GATT 发现，三条链路叠在一张图上（虚线是跨进程边界）：
 
+![11-ble-connectivity 流程图 1](./images/11-ble-connectivity-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -135,6 +140,8 @@ sequenceDiagram
     HAL-->>FL: ATT Read Response
     FL-->>APP: onCharacteristicRead(characteristic, status)
 ```
+
+</details>
 
 ## 3. 分阶段详解
 

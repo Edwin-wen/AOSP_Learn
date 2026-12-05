@@ -46,6 +46,9 @@ docs/flow/
 ├── _audit.md             锚点校验报告（脚本生成）
 ├── verify_anchors.py     锚点校验脚本（Python，零依赖）
 ├── verify_mermaid.mjs    图表语法校验脚本（Node）
+├── render_mermaid.mjs    mermaid → PNG 渲染脚本
+├── insert_images.py      把图片插入文档（源码折叠进 details）
+├── images/               28 张渲染好的流程图 PNG
 ├── README-verify.md      两个校验工具的用法说明
 └── 01 ~ 07              七条流程正文
 ```
@@ -106,6 +109,20 @@ bash /path/to/AOSP_Learn/scripts/buildandinstall/installImage.sh
    （`fastboot.cpp:2607` 硬编码），不是擦全盘。
 
 ---
+
+## 三之二、图片形式的流程图
+
+GitHub 手机版**不渲染 mermaid**，所以每张图都渲染成 PNG 插在文档里，
+源码折叠在 `<details>` 里——手机上直接看图片，要改图再展开源码。
+
+```bash
+cd docs/flow
+npm install                    # 首次
+node render_mermaid.mjs --all  # 渲染全部（需本地 Chrome）
+python3 insert_images.py       # 插入文档
+```
+
+详见 [docs/flow/README-verify.md](docs/flow/README-verify.md)。
 
 ## 四、校验文档
 

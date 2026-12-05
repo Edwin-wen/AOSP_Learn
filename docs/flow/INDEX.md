@@ -22,7 +22,7 @@
 | FLOW-06 | 输入子系统 | [06-input.md](./06-input.md) | `InputManager::InputManager` `InputManager.cpp:128` | `onInputEvent` `ViewRootImpl.java:9948` | 05 | — | done | high | 47 |
 | FLOW-07 | 构建与烧录 | [07-build-image.md](./07-build-image.md) | `make` 函数 `envsetup.sh:1922` | `fastboot flashall -w` `installImage.sh:4` | — | 01 | done | high | 73 |
 
-**合计：1188 条锚点，机械校验 584 通过 / 0 失败。**（其中 64 条来自内核源码 android-4.19-stable，35 条来自 libselinux）
+**合计：1206 条锚点，机械校验 1206 通过 / 0 失败。**（其中 64 条来自内核源码 android-4.19-stable，35 条来自 libselinux）
 
 ---
 

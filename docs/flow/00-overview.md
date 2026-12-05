@@ -9,6 +9,11 @@
 
 下面这张图从「编译产物烧进设备」一直画到「用户点击图标、界面出现、可响应触摸」，覆盖全部 7 条流程。
 
+![00-overview 流程图 1](./images/00-overview-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -75,6 +80,8 @@ sequenceDiagram
     APP->>APP: Choreographer CALLBACK_INPUT 处理
     APP->>APP: 处理完回 ack（超 5s 判 ANR）
 ```
+
+</details>
 
 ---
 

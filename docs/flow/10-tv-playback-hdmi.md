@@ -55,6 +55,11 @@ TV 播放有两条物理上完全不同的通路，但最终都汇到同一个 S
 
 ## 2. 时序图
 
+![10-tv-playback-hdmi 流程图 1](./images/10-tv-playback-hdmi-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -111,6 +116,8 @@ sequenceDiagram
     HCS->>APP: <Active Source> → deviceSelect 切输入
     HCS->>APP: <User Control Pressed> → injectKeyEvent(SOURCE_HDMI)
 ```
+
+</details>
 
 ## 3. 分阶段详解
 
@@ -351,6 +358,11 @@ CEC 与 FLOW-06 的唯一交点。入口是 `HdmiCecLocalDevice.onMessage`（`:3
 
 ### 4.1 进程与线程分布
 
+![10-tv-playback-hdmi 流程图 2](./images/10-tv-playback-hdmi-fig2.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 flowchart LR
     subgraph SYS["system_server"]
@@ -375,6 +387,8 @@ flowchart LR
     HWM -- "sideband NativeHandle" --> SF
     CEC -- "AIDL/HIDL" --> HAL
 ```
+
+</details>
 
 四个必须记住的边界：
 

@@ -39,6 +39,11 @@ open_questions:
 
 ## 2. 时序图
 
+![04k3-binder-buffer 流程图 1](./images/04k3-binder-buffer-fig1.png)
+
+<details>
+<summary>mermaid 源码（点击展开，手机端可不看）</summary>
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -74,6 +79,8 @@ sequenceDiagram
     end
     A-->>T: 返回 buffer
 ```
+
+</details>
 
 ---
 
